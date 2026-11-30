@@ -676,11 +676,17 @@ std::unique_ptr<Node> AbstractSyntaxTree::buildIdentifier(const std::vector<Toke
                 {
                     std::unique_ptr<IdentifierNode> identifier = std::make_unique<IdentifierNode>(line[start + 2].getValue(), line[start].getLineNumber());
                     identifier->setBundle(line[start].getValue());
+                    if (identifier->getName() == "self")
+                        throwSyntaxError(line[start].getLineNumber(), "'self' can't be used as an identifier name.");
+
                     return identifier;
                 }
                 else
                 {
                     std::unique_ptr<IdentifierNode> identifier = std::make_unique<IdentifierNode>(line[start + 2].getValue(), line[start].getLineNumber());
+                    if (identifier->getName() == "self")
+                        throwSyntaxError(line[start].getLineNumber(), "'self' can't be used as an identifier name.");
+
                     return identifier;
                 }
             }
@@ -805,7 +811,7 @@ std::unique_ptr<AssignNode> AbstractSyntaxTree::getAssignStatement(int index, co
 
     std::string type = splitLine(tokens[line], tabs, index - 2);
     std::string typeName = tokens[line][index - 2].getToken();
-    if (((index - tabs) < 2))
+    if (((index - tabs) < 3))
     {
         if (type != "" && !isDataType(typeName) && typeName != "INFER" && typeName != "IDENTIFIER")
             throwSyntaxError(tokens[line][0].getLineNumber(), "Unexpected type used for variable '" + tokens[line][index - 1].getValue() + "'.");
@@ -826,7 +832,7 @@ std::unique_ptr<AssignNode> AbstractSyntaxTree::getAssignStatement(int index, co
         std::unique_ptr<IdentifierNode> identifierPtr(rawIdent);
 
         std::unique_ptr<Node> value = buildIdentifier(tokens[line], index + 1, tokens[line].size() - 2);
-        std::unique_ptr<AssignNode> assignStmt(new AssignNode(std::move(identifierPtr), value, line + 1));
+        std::unique_ptr<AssignNode> assignStmt(new AssignNode(identifierPtr, value, line + 1));
 
         return assignStmt;
     }
@@ -873,7 +879,7 @@ std::unique_ptr<AssignNode> AbstractSyntaxTree::getOperatorAssignStatement(int i
     return assignStmt;
 }
 
-std::vector<std::unique_ptr<Node>> AbstractSyntaxTree::buildContainer(const std::string &name, const std::vector<std::vector<Token>> &tokens, int &startLine, int expectedIndent)
+std::vector<std::unique_ptr<Node>> AbstractSyntaxTree::buildBundle(const std::string &name, const std::vector<std::vector<Token>> &tokens, int &startLine, int expectedIndent)
 {
     bundles.push_back(name);
 
@@ -901,6 +907,7 @@ std::vector<std::unique_ptr<Node>> AbstractSyntaxTree::buildContainer(const std:
                 throwSyntaxError(line + 1, "Reserved function name used: '" + funcName + "'.");
 
             line++;
+            int startLine = line;
 
             std::vector<std::unique_ptr<ParamNode>> parameters;
 
@@ -925,7 +932,10 @@ std::vector<std::unique_ptr<Node>> AbstractSyntaxTree::buildContainer(const std:
             }
             line--;
 
-            std::unique_ptr<FuncNode> func = std::make_unique<FuncNode>(funcName, returnType, parameters, funcBody, line);
+            if (funcName == "self")
+                throwSyntaxError(startLine, "'self' can't be used as a function name.");
+
+            std::unique_ptr<FuncNode> func = std::make_unique<FuncNode>(funcName, returnType, parameters, funcBody, startLine);
             if (func->getName() == name && func->getReturnType() == "")
                 func->setReturnType(name);
 
@@ -957,6 +967,9 @@ std::vector<std::unique_ptr<Node>> AbstractSyntaxTree::buildContainer(const std:
                         throwSyntaxError(line + 1, "Variables couldn't be parsed in bundle.");
                     else
                     {
+                        if (tokens[line][token].getValue() == "self")
+                            throwSyntaxError(line + 1, "'self' can't be used as an identifier name.");
+
                         body.push_back(std::make_unique<IdentifierNode>(tokens[line][token].getValue(), type, line + 1));
                         onComma = true;
                     }
@@ -1162,6 +1175,9 @@ void AbstractSyntaxTree::addFunction(const std::vector<std::vector<Token>> &toke
     }
     line--;
 
+    if (funcName == "self")
+        throwSyntaxError(startLine, "'self' can't be used as a function name.");
+
     std::unique_ptr<FuncNode> func(new FuncNode(funcName, returnType, parameters, body, startLine));
     root->addNode(std::move(func));
 }
@@ -1221,7 +1237,7 @@ void AbstractSyntaxTree::buildTree(const std::vector<std::vector<Token>> &tokens
             line++;
             checkForExports = false;
 
-            std::vector<std::unique_ptr<Node>> body = buildContainer(name, tokens, line, 1);
+            std::vector<std::unique_ptr<Node>> body = buildBundle(name, tokens, line, 1);
 
             line--;
             auto bundle = std::make_unique<BundleNode>(name, std::move(body), origLine);

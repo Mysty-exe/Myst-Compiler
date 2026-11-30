@@ -17,6 +17,9 @@ ParamNode::ParamNode(std::vector<std::string> identifier, int line)
     else
         throwSyntaxError(line, "Couldn't parse parameters.");
 
+    if (name == "self")
+        throwSyntaxError(line, "'self' can't be used as a parameter name.");
+
     if (type == "char")
         this->type = "CHARTYPE";
     else if (type == "int")
@@ -69,12 +72,13 @@ FuncNode::FuncNode(std::string name, std::string returnType, std::vector<std::un
         this->returnType = "DECIMALTYPE";
     else if (returnType == "bool")
         this->returnType = "BOOLTYPE";
+    else if (returnType == "")
+        this->returnType = "void";
     else
         this->returnType = returnType;
 
     if (!emptyFunction)
     {
-        std::vector<Node *> returnStmts;
         findReturnStmts(returnStmts);
 
         if (!returnStmts.empty())
@@ -87,13 +91,13 @@ FuncNode::FuncNode(std::string name, std::string returnType, std::vector<std::un
         }
         else
         {
-            if (this->returnType != "")
+            if (this->returnType != "void")
                 throwSemanticError(line, "Return Statement not found in function.");
         }
     }
     else
     {
-        if (returnType != "")
+        if (this->returnType != "void")
             throwSemanticError(line, "An Empty Function can't be declared with a return type.");
     }
 }
@@ -120,6 +124,10 @@ std::vector<std::unique_ptr<Node>> &FuncNode::getStatements()
 {
     return body->getStatements();
 }
+std::vector<Node *> &FuncNode::getReturnStatements()
+{
+    return returnStmts;
+}
 void FuncNode::print(int depth) const
 {
     std::string depthTabs = repeat_string("\t", depth);
@@ -142,7 +150,8 @@ void FuncNode::addSignatureToTable(SemanticsInfo &semanticsInfo, bool includePar
             parameterTypes.push_back(parameter->getType());
     }
 
-    semanticsInfo.addSymbol(semanticsInfo.getVisibleScope()[0], std::make_unique<FuncSymbol>(FuncSymbol(line, false, name, returnType, false, parameterTypes)));
+    int hasReturn = (returnStmts.size() > 0) ? true : false;
+    semanticsInfo.addSymbol(semanticsInfo.getVisibleScope()[0], std::make_unique<FuncSymbol>(FuncSymbol(line, false, name, returnType, hasReturn, parameterTypes)));
     if (includeParams)
     {
         semanticsInfo.addVisibleScope();
@@ -185,6 +194,12 @@ void FuncNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 
     if (!emptyFunction)
         body->checkSemantics(semanticsInfo);
+
+    for (Node *returnStmt : returnStmts)
+    {
+        if (ReturnStmtNode *r = dynamic_cast<ReturnStmtNode *>(returnStmt))
+            r->checkSemantics(semanticsInfo, name);
+    }
 
     semanticsInfo.removeScope();
     semanticsInfo.removeVisibleScope();
@@ -229,10 +244,10 @@ void FuncNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::st
             node->mapToIR(ir, llvmInfo, false, prefix);
     }
 
-    if (returnType == "")
+    if (returnType == "void")
         ir += "ret void\n";
 
-    if (returnType != "" && !body->getStatements()[body->getNumStatements() - 1]->returnValueInPath())
+    if (returnType != "void" && !body->getStatements()[body->getNumStatements() - 1]->returnValueInPath())
         throwSemanticError(line, "Code Path without a Return Value Detected.");
 
     if (ir[ir.size() - 2] == ':')
@@ -482,7 +497,7 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 
         if (func->getName() == name)
         {
-            if (func->getReturnType() != name && func->getReturnType() != "")
+            if (func->getReturnType() != name && func->getReturnType() != "void")
                 throwSemanticError(func->getLine(), "'" + func->getName() + "' must return a class object.");
 
             func->setReturnType(name);
@@ -515,6 +530,18 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 
     auto bundle = std::make_unique<BundleSymbol>(line, name, varSymbols, funcSymbols);
     semanticsInfo.addSymbol(semanticsInfo.getVisibleScope()[0], std::move(bundle));
+
+    for (FuncNode *func : functions)
+    {
+        for (Node *returnStmt : func->getReturnStatements())
+        {
+            if (ReturnStmtNode *r = dynamic_cast<ReturnStmtNode *>(returnStmt))
+            {
+                r->setType(func->getReturnType());
+                r->checkSemantics(semanticsInfo, func->getName(), name);
+            }
+        }
+    }
 }
 void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix)
 {

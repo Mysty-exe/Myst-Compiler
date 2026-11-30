@@ -7,6 +7,7 @@ CallExprNode::CallExprNode(std::string name, std::vector<std::unique_ptr<Node>> 
     this->line = line;
     imported = false;
     modName = "";
+    returnType = "void";
 }
 CallExprNode::~CallExprNode()
 {
@@ -265,7 +266,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
     bool found = true;
     if (name == "print" || name == "input" || name == "exit")
     {
-        this->returnType = "";
+        this->returnType = "void";
 
         for (int i = 0; i < Token::builtInFunctions.size(); i++)
         {
@@ -559,7 +560,7 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
     }
     else
     {
-        if (returnType != "")
+        if (returnType != "void")
         {
             ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = call " + mapTypeIR(returnType) + " @" + callName + "(";
             llvmInfo.addTempVar({name, "ptr"});
@@ -739,26 +740,65 @@ void ReturnStmtNode::print(int depth) const
     else
         identifier->print(depth + 2);
 }
-void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
+void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::string &funcName, const std::string &containerName)
 {
+    if (IdentifierNode *isSelf = dynamic_cast<IdentifierNode *>(identifier.get()))
+    {
+        if (isSelf->getName() == "self")
+        {
+            std::cout << returnType << ", " << containerName << std::endl;
+            if (containerName.size() == 0)
+                throwSemanticError(line, "Self can't be returned outside of a bundle.");
+
+            if (containerName != returnType)
+                throwSemanticError(line, "Return statement doesn't return the required return type.");
+
+            return;
+        }
+    }
+
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
         auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
-        for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
+        if (containerName.size() > 0)
         {
-            if (symbol->getType() == "FUNC")
+            for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
             {
-                if (identifier == nullptr && returnType != "")
-                    throwSemanticError(line, "Return statement found without an identifier.");
+                if (symbol->getType() == "BUNDLE" && symbol->getName() == containerName)
+                {
+                    BundleSymbol *container = static_cast<BundleSymbol *>(symbol.get());
+                    for (std::unique_ptr<FuncSymbol> &funcSymbol : container->getFunctions())
+                    {
+                        if (funcSymbol->getName() == funcName)
+                        {
+                            if (identifier == nullptr && returnType != "void")
+                                throwSemanticError(line, "Return statement found without an identifier.");
 
-                if (returnType == "" && identifier != nullptr)
-                    throwSemanticError(line, "Return statement found in a function that doesn't have a return type.");
+                            if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType) && !canCoerce(identifier->inferType(semanticsInfo), returnType))
+                                throwSemanticError(line, "Return statement doesn't return the required return type.");
 
-                if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType) && !canCoerce(identifier->inferType(semanticsInfo), returnType))
-                    throwSemanticError(line, "Return statement doesn't return the required return type.");
+                            if (returnType == "void" && identifier != nullptr)
+                                throwSemanticError(line, "Return statement found in a function that doesn't have a return type.");
+                        }
+                    }
+                }
+            }
+        }
+        else
+        {
+            for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
+            {
+                if (symbol->getType() == "FUNC" && symbol->getName() == funcName)
+                {
+                    if (identifier == nullptr && returnType != "void")
+                        throwSemanticError(line, "Return statement found without an identifier.");
 
-                auto *derivedSymbol = static_cast<FuncSymbol *>(symbol.get());
-                derivedSymbol->setHasReturnFlag(true);
+                    if (returnType == "void" && identifier != nullptr)
+                        throwSemanticError(line, "Return statement found in a function that doesn't have a return type.");
+
+                    if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType) && !canCoerce(identifier->inferType(semanticsInfo), returnType))
+                        throwSemanticError(line, "Return statement doesn't return the required return type.");
+                }
             }
         }
     }

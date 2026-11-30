@@ -8,4 +8,4 @@ bundle Player:
 
     Player(int a):
         age = a
-        return sfdksd
+        return self

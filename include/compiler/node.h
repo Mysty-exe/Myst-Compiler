@@ -354,7 +354,7 @@ public:
     ReturnStmtNode(int line, std::unique_ptr<Node> identifier = nullptr);
     ~ReturnStmtNode() override;
     void setType(std::string type);
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
+    void checkSemantics(SemanticsInfo &semanticsInfo, const std::string &funcName, const std::string &containerName = "");
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
     virtual bool returnValueInPath();
@@ -406,6 +406,7 @@ private:
     std::vector<std::unique_ptr<ParamNode>> parameters;
     std::unique_ptr<BlockNode> body;
     bool emptyFunction;
+    std::vector<Node *> returnStmts;
 
 public:
     FuncNode(std::string name, std::string returnType, std::vector<std::unique_ptr<ParamNode>> &parameters, std::unique_ptr<BlockNode> &body, int line);
@@ -415,6 +416,7 @@ public:
     void setReturnType(std::string type);
     std::vector<std::unique_ptr<ParamNode>> &getParameters();
     std::vector<std::unique_ptr<Node>> &getStatements();
+    std::vector<Node *> &getReturnStatements();
     virtual void print(int depth = 0) const override;
     void addSignatureToTable(SemanticsInfo &semanticsInfo, bool includeParams = true);
     virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
