@@ -341,7 +341,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
 
     return true;
 }
-void CallExprNode::checkSemantics(SemanticsInfo &semanticsInfo)
+void CallExprNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 {
     checkType(semanticsInfo, "");
 }
@@ -596,6 +596,20 @@ AssignNode::AssignNode(std::string name, std::string type, std::unique_ptr<Node>
     this->identifier = std::make_unique<IdentifierNode>(IdentifierNode(name, type, line));
     this->value = std::move(value);
     this->line = line;
+
+    if (name == "self")
+        throwSyntaxError(line, "`self` can't be used as a variable name.");
+}
+AssignNode::AssignNode(std::unique_ptr<IdentifierNode> &identifier, std::unique_ptr<Node> &value, int line)
+{
+    declared = true;
+    declared = false;
+    this->identifier = std::move(identifier);
+    this->value = std::move(value);
+    this->line = line;
+
+    if (identifier->getName() == "self")
+        throwSyntaxError(line, "`self` can't be used as a variable name.");
 }
 AssignNode::~AssignNode()
 {
@@ -628,7 +642,7 @@ void AssignNode::lookForCallExprs(SemanticsInfo &semanticsInfo)
 {
     value->lookForCallExprs(semanticsInfo);
 }
-void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo)
+void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 {
     if (identifier->getType() != "")
     {
@@ -725,7 +739,7 @@ void ReturnStmtNode::print(int depth) const
     else
         identifier->print(depth + 2);
 }
-void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo)
+void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 {
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
@@ -758,6 +772,14 @@ void ReturnStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, s
         ir += "ret void\n";
     else
     {
+        if (IdentifierNode *self = dynamic_cast<IdentifierNode *>(identifier.get()))
+        {
+            if (self->getName() == "self")
+            {
+                ir += "ret void\n";
+                return;
+            }
+        }
         std::string loadTemp = std::to_string(llvmInfo.getNextTempVar());
         ir += "%" + loadTemp + " = alloca " + mapTypeIR(returnType) + ", align " + mapNumBytesIR(returnType) + "\n";
         llvmInfo.addTempVar({".return_" + loadTemp, "ptr"});

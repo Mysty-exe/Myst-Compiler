@@ -53,6 +53,11 @@ std::string getDataTypeStr(const std::string &str)
     return str;
 }
 
+bool isDataType(const std::string &type)
+{
+    return (type == "INTTYPE" || type == "DECIMALTYPE" || type == "CHARTYPE" || type == "BOOLTYPE");
+}
+
 std::string mapTypeIR(const std::string &type)
 {
     if (type == "CHARTYPE")
@@ -64,7 +69,7 @@ std::string mapTypeIR(const std::string &type)
     if (type == "BOOLTYPE")
         return "i1";
 
-    return "void";
+    return type;
 }
 
 std::string mapNumBytesIR(const std::string &type)
@@ -274,7 +279,7 @@ bool Node::checkType(SemanticsInfo &semanticsInfo, const std::string &type)
 {
     return true;
 }
-void Node::checkSemantics(SemanticsInfo &semanticsInfo)
+void Node::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 {
 }
 std::string Node::inferType(SemanticsInfo &semanticsInfo)
@@ -361,7 +366,7 @@ void RootNode::print(int depth) const
         std::cout << std::endl;
     }
 }
-void RootNode::checkSemantics(SemanticsInfo &semanticsInfo)
+void RootNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 {
     semanticsInfo.addVisibleScope();
 

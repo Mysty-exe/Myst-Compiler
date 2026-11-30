@@ -805,13 +805,31 @@ std::unique_ptr<AssignNode> AbstractSyntaxTree::getAssignStatement(int index, co
 
     std::string type = splitLine(tokens[line], tabs, index - 2);
     std::string typeName = tokens[line][index - 2].getToken();
-    if (type != "" && !isDataType(typeName) && typeName != "INFER" && typeName != "IDENTIFIER")
-        throwSyntaxError(tokens[line][0].getLineNumber(), "Unexpected type used for variable '" + tokens[line][index - 1].getValue() + "'.");
+    if (((index - tabs) < 2))
+    {
+        if (type != "" && !isDataType(typeName) && typeName != "INFER" && typeName != "IDENTIFIER")
+            throwSyntaxError(tokens[line][0].getLineNumber(), "Unexpected type used for variable '" + tokens[line][index - 1].getValue() + "'.");
 
-    std::unique_ptr<Node> value = buildIdentifier(tokens[line], index + 1, tokens[line].size() - 2);
-    std::unique_ptr<AssignNode> assignStmt(new AssignNode(tokens[line][index - 1].getValue(), splitLine(tokens[line], tabs, index - 2), value, line + 1));
+        std::unique_ptr<Node> value = buildIdentifier(tokens[line], index + 1, tokens[line].size() - 2);
+        std::unique_ptr<AssignNode> assignStmt(new AssignNode(tokens[line][index - 1].getValue(), splitLine(tokens[line], tabs, index - 2), value, line + 1));
 
-    return assignStmt;
+        return assignStmt;
+    }
+    else
+    {
+        std::unique_ptr<Node> identifier = buildIdentifier(tokens[line], tabs, index - 1);
+
+        if (!dynamic_cast<IdentifierNode *>(identifier.get()))
+            throwSyntaxError(tokens[line][0].getLineNumber(), "ERROR!");
+
+        IdentifierNode *rawIdent = static_cast<IdentifierNode *>(identifier.release());
+        std::unique_ptr<IdentifierNode> identifierPtr(rawIdent);
+
+        std::unique_ptr<Node> value = buildIdentifier(tokens[line], index + 1, tokens[line].size() - 2);
+        std::unique_ptr<AssignNode> assignStmt(new AssignNode(std::move(identifierPtr), value, line + 1));
+
+        return assignStmt;
+    }
 }
 
 std::unique_ptr<AssignNode> AbstractSyntaxTree::getOperatorAssignStatement(int index, const std::vector<std::vector<Token>> &tokens, int &line, int tabs)
@@ -1044,7 +1062,13 @@ std::unique_ptr<BlockNode> AbstractSyntaxTree::buildBlock(const std::vector<std:
             }
             else
             {
-                std::unique_ptr<ReturnStmtNode> returnStmt(new ReturnStmtNode(line + 1, buildIdentifier(tokens[line], returnIndex + 1, tokens[line].size() - 2)));
+                std::unique_ptr<Node> identifier;
+                if (tokens[line].size() - 2 - (returnIndex + 1) == 0 && tokens[line][returnIndex + 1].getToken() == "SELF")
+                    identifier = std::make_unique<IdentifierNode>(IdentifierNode("SELF", "", line + 1));
+                else
+                    identifier = buildIdentifier(tokens[line], returnIndex + 1, tokens[line].size() - 2);
+
+                std::unique_ptr<ReturnStmtNode> returnStmt(new ReturnStmtNode(line + 1, std::move(identifier)));
                 blockNode->addStatement(std::move(returnStmt));
             }
         }

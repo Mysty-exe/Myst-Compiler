@@ -1,7 +1,11 @@
-bundle Person:
-    int age, height
+bundle Vector:
+    int x, y
+    Vector()
 
-    Person(int a, int h):
+bundle Player:
+    Vector coords
+    int age
+
+    Player(int a):
         age = a
-        height = h
-        print(age)
+        return sfdksd

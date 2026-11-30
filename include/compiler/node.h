@@ -128,6 +128,7 @@ void throwSemanticWarning(int line, std::string message);
 [[noreturn]] void throwSemanticError(int line, std::string message);
 std::string repeat_string(const std::string &input, size_t num);
 std::string getDataTypeStr(const std::string &str);
+bool isDataType(const std::string &type);
 std::string mapTypeIR(const std::string &type);
 std::string mapNumBytesIR(const std::string &type);
 std::string mapOperatorIR(const std::string &op, const std::string &type);
@@ -147,7 +148,7 @@ public:
     virtual ~Node() = default;
     virtual void lookForCallExprs(SemanticsInfo &semanticsInfo);
     virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type);
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo);
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false);
     virtual std::string inferType(SemanticsInfo &semanticsInfo);
     virtual void loadVariables(std::string &ir, std::string &newType, std::vector<std::string> &loadedVars, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "");
     virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "");
@@ -181,7 +182,7 @@ public:
     std::unique_ptr<Node> &getGlobalCode();
     void setGlobalCode(std::unique_ptr<Node> block);
     std::vector<std::unique_ptr<Node>> &getChildren();
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
     virtual void print(int depth = 0) const override;
     void sendWarnings(std::unordered_map<std::string, Scope> &symbolTable);
 };
@@ -316,7 +317,7 @@ public:
     virtual void print(int depth = 0) const override;
     virtual void lookForCallExprs(SemanticsInfo &semanticsInfo) override;
     virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type) override;
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
     virtual std::string inferType(SemanticsInfo &semanticsInfo) override;
     virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
@@ -331,6 +332,7 @@ private:
 
 public:
     AssignNode(std::string name, std::string type, std::unique_ptr<Node> &value, int line);
+    AssignNode(std::unique_ptr<IdentifierNode> &identifier, std::unique_ptr<Node> &value, int line);
     ~AssignNode() override;
     std::string getName() const;
     std::string getType() const;
@@ -338,7 +340,7 @@ public:
     bool isDeclared() const;
     virtual void print(int depth = 0) const override;
     virtual void lookForCallExprs(SemanticsInfo &semanticsInfo) override;
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
 };
 
@@ -352,7 +354,7 @@ public:
     ReturnStmtNode(int line, std::unique_ptr<Node> identifier = nullptr);
     ~ReturnStmtNode() override;
     void setType(std::string type);
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
     virtual bool returnValueInPath();
@@ -371,7 +373,7 @@ public:
     void clearStatments();
     int getNumStatements() const;
     std::vector<std::unique_ptr<Node>> &getStatements();
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
     void mapToGlobalIR(std::string &ir, std::string prefix);
     void mapImportsToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::vector<std::string> imports);
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
@@ -415,7 +417,7 @@ public:
     std::vector<std::unique_ptr<Node>> &getStatements();
     virtual void print(int depth = 0) const override;
     void addSignatureToTable(SemanticsInfo &semanticsInfo, bool includeParams = true);
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
 };
@@ -433,7 +435,7 @@ public:
     ~BundleNode() override;
     virtual void print(int depth = 0) const override;
     int getAlignSize();
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix);
 };
 
@@ -450,7 +452,7 @@ public:
     void setCurrentWhile(int currentStmt);
     bool endsWithBranchStmt();
     void mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix = "");
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
 };
@@ -468,7 +470,7 @@ public:
     void setCurrentWhile(int currentStmt);
     bool endsWithBranchStmt();
     void mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix = "");
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
 };
@@ -484,7 +486,7 @@ public:
     virtual void print(int depth = 0) const override;
     void setCurrentWhile(int currentStmt);
     bool endsWithBranchStmt();
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
 };
@@ -502,7 +504,7 @@ public:
     void setCurrentWhile(int currentStmt);
     void addBranch(std::unique_ptr<Node> branch);
     virtual void print(int depth = 0) const override;
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
     virtual bool returnValueInPath();
@@ -523,7 +525,7 @@ public:
     void setSkip(bool skip);
     virtual void print(int depth = 0) const override;
     bool endsWithBranchStmt();
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
 };

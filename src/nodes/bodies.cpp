@@ -151,9 +151,8 @@ void FuncNode::addSignatureToTable(SemanticsInfo &semanticsInfo, bool includePar
             semanticsInfo.addSymbol(scope, std::make_unique<VarSymbol>(parameter->getLine(), false, parameter->getName(), parameter->getType()));
     }
 }
-void FuncNode::checkSemantics(SemanticsInfo &semanticsInfo)
+void FuncNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 {
-    std::cout << name << std::endl;
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
         auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
@@ -303,7 +302,7 @@ void BlockNode::print(int depth) const
     for (int i = 0; i < statements.size(); i++)
         statements[i]->print(depth + 1);
 }
-void BlockNode::checkSemantics(SemanticsInfo &semanticsInfo)
+void BlockNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 {
     for (std::unique_ptr<Node> &statement : statements)
         statement->checkSemantics(semanticsInfo);
@@ -419,7 +418,7 @@ int BundleNode::getAlignSize()
 
     return maxSize;
 }
-void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo)
+void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 {
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
@@ -505,7 +504,7 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo)
             semanticsInfo.addSymbol(semanticsInfo.getLatestVisibleScope(), std::make_unique<VarSymbol>(identifier->getLine(), true, identifier->getName(), identifier->getType()));
 
         for (std::unique_ptr<Node> &node : func->getStatements())
-            node->checkSemantics(semanticsInfo);
+            node->checkSemantics(semanticsInfo, true);
 
         semanticsInfo.removeScope();
         semanticsInfo.removeVisibleScope();
@@ -523,72 +522,74 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
     ir += "%" + funcName + " = type {\n";
     for (int i = 0; i < variables.size(); i++)
     {
-        if (i == variables.size() - 1)
-            ir += mapTypeIR(variables[i]->getType()) + "\n";
-        else
-            ir += mapTypeIR(variables[i]->getType()) + ", \n";
+        ir += ((isDataType(variables[i]->getType()) ? "" : "%")) + mapTypeIR(variables[i]->getType()) + ((i == variables.size() - 1) ? "\n" : ", \n");
     }
     ir += "}\n\n";
 
-    ir += "define void @" + name + ".empty(ptr %self) {\nentry:\n";
+    ir += "define void @" + funcName + ".empty(ptr %self) {\nentry:\n";
     for (int i = 0; i < variables.size(); i++)
     {
+        if (isDataType(variables[i]->getType()))
+            ir += "%" + variables[i]->getName() + "_ptr = getelementptr inbounds %" + funcName + ", ptr %self, i32 0, i32 " + std::to_string(i) + "\n";
+
         if (variables[i]->getType() == "INTTYPE")
-        {
-            ir += "%" + variables[i]->getName() + "_ptr = getelementptr inbounds %" + name + ", ptr %self, i32 0, i32 " + std::to_string(i) + "\n";
-            ir += "store i32 0, ptr %" + variables[i]->getName() + "_ptr, align " + std::to_string(getAlignSize()) + "\n";
-        }
-        if (variables[i]->getType() == "DECIMALTYPE")
-        {
-            ir += "%" + variables[i]->getName() + "_ptr = getelementptr inbounds %" + name + ", ptr %self, i32 0, i32 " + std::to_string(i) + "\n";
-            ir += "store double 0.0, ptr %" + variables[i]->getName() + "_ptr, align " + std::to_string(getAlignSize()) + "\n";
-        }
-        if (variables[i]->getType() == "BOOLTYPE")
-        {
-            ir += "%" + variables[i]->getName() + "_ptr = getelementptr inbounds %" + name + ", ptr %self, i32 0, i32 " + std::to_string(i) + "\n";
-            ir += "store i1 0, ptr %" + variables[i]->getName() + "_ptr, align " + std::to_string(getAlignSize()) + "\n";
-        }
-        if (variables[i]->getType() == "CHARTYPE")
-        {
-            ir += "%" + variables[i]->getName() + "_ptr = getelementptr inbounds %" + name + ", ptr %self, i32 0, i32 " + std::to_string(i) + "\n";
-            ir += "store i8 0, ptr %" + variables[i]->getName() + "_ptr, align " + std::to_string(getAlignSize()) + "\n";
-        }
+            ir += "store i32 0, ptr %" + variables[i]->getName() + "_ptr, align 4\n";
+        else if (variables[i]->getType() == "DECIMALTYPE")
+            ir += "store double 0.0, ptr %" + variables[i]->getName() + "_ptr, align 8\n";
+        else if (variables[i]->getType() == "BOOLTYPE")
+            ir += "store i1 0, ptr %" + variables[i]->getName() + "_ptr, align 1\n";
+        else if (variables[i]->getType() == "CHARTYPE")
+            ir += "store i8 0, ptr %" + variables[i]->getName() + "_ptr, align 1\n";
+        else
+            ir += "call void @" + funcName + ".empty()\n";
     }
     ir += "ret void\n}\n\n";
 
     for (FuncNode *func : functions)
     {
-        if (func->getName() == name)
-        {
-            ir += "define void @" + name;
-            for (int i = 0; i < func->getParameters().size(); i++)
+        ir += "define void @" + funcName;
+        for (int i = 0; i < func->getParameters().size(); i++)
+            if (func->getParameters()[i]->isReference())
+                ir += (i == func->getParameters().size() - 1) ? (".BORROW." + func->getParameters()[i]->getType()) : (".BORROW." + func->getParameters()[i]->getType() + ".");
+            else
                 ir += (i == func->getParameters().size() - 1) ? (func->getParameters()[i]->getType()) : (func->getParameters()[i]->getType() + ".");
 
-            ir += (func->getParameters().size() == 0) ? "(ptr %self" : "(ptr %self, ";
-            for (int i = 0; i < func->getParameters().size(); i++)
+        ir += (func->getParameters().size() == 0) ? "(ptr %self" : "(ptr %self, ";
+        for (int i = 0; i < func->getParameters().size(); i++)
+        {
+            if (func->getParameters()[i]->isReference())
+            {
+                ir += "ptr %" + std::to_string(llvmInfo.getNextTempVar()) + ((i == func->getParameters().size() - 1) ? "" : ", ");
+                llvmInfo.addTempVar({func->getParameters()[i]->getName(), "ptr"});
+            }
+            else
                 ir += mapTypeIR(func->getParameters()[i]->getType()) + " %" + func->getParameters()[i]->getName() + ((i == func->getParameters().size() - 1) ? "" : ", ");
-            ir += ") {\nentry:\n";
+        }
+        ir += ") {\nentry:\n";
 
+        if (func->getName() == funcName)
             ir += "call void @" + funcName + ".empty(ptr %self)\n";
 
-            for (int i = 0; i < variables.size(); i++)
-            {
-                ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %" + name + ", ptr %self, i32 0, i32 " + std::to_string(i) + "\n";
-                llvmInfo.addTempVar({variables[i]->getName(), "ptr"});
-            }
+        for (int i = 0; i < variables.size(); i++)
+        {
+            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %" + funcName + ", ptr %self, i32 0, i32 " + std::to_string(i) + "\n";
+            llvmInfo.addTempVar({variables[i]->getName(), "ptr"});
+        }
 
-            for (int i = 0; i < func->getParameters().size(); i++)
+        for (int i = 0; i < func->getParameters().size(); i++)
+        {
+            if (!func->getParameters()[i]->isReference())
             {
                 ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(func->getParameters()[i]->getType()) + ", align " + mapNumBytesIR(func->getParameters()[i]->getType()) + "\n";
                 ir += "store " + mapTypeIR(func->getParameters()[i]->getType()) + " %" + func->getParameters()[i]->getName() + ", ptr %" + std::to_string(llvmInfo.getNextTempVar()) + ", align " + mapNumBytesIR(func->getParameters()[i]->getType()) + "\n";
                 llvmInfo.addTempVar({func->getParameters()[i]->getName(), "ptr"});
             }
-
-            for (std::unique_ptr<Node> &node : func->getStatements())
-                node->mapToIR(ir, llvmInfo, false, prefix);
-
-            ir += "ret void\n}\n\n";
         }
+
+        for (std::unique_ptr<Node> &node : func->getStatements())
+            node->mapToIR(ir, llvmInfo, false, prefix);
+
+        ir += "ret void\n}\n\n";
     }
 }
 
@@ -634,7 +635,7 @@ void IfStmtNode::setCurrentWhile(int currentStmt)
             branchBlock->setCurrentWhile(currentStmt);
     }
 }
-void IfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo)
+void IfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 {
     if (!condition->checkType(semanticsInfo, "BOOLTYPE"))
         throwSemanticError(line, "If Statement condition doesn't evaluate to a boolean.");
@@ -754,7 +755,7 @@ void ElseIfStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, s
     for (std::unique_ptr<Node> &stmt : body->getStatements())
         stmt->mapToIR(ir, llvmInfo, global, prefix);
 }
-void ElseIfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo)
+void ElseIfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 {
     if (!condition->checkType(semanticsInfo, "BOOLTYPE"))
         throwSemanticError(line, "Else If Statement condition doesn't evaluate to a boolean.");
@@ -826,7 +827,7 @@ bool ElseStmtNode::endsWithBranchStmt()
 {
     return (dynamic_cast<ReturnStmtNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<StopNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<SkipNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr);
 }
-void ElseStmtNode::checkSemantics(SemanticsInfo &semanticsInfo)
+void ElseStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 {
     semanticsInfo.addVisibleScope();
     for (std::unique_ptr<Node> &stmtNode : body->getStatements())
@@ -908,7 +909,7 @@ void BranchBlockNode::setCurrentWhile(int currentWhile)
         }
     }
 }
-void BranchBlockNode::checkSemantics(SemanticsInfo &semanticsInfo)
+void BranchBlockNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 {
     for (std::unique_ptr<Node> &node : branches->getStatements())
         node->checkSemantics(semanticsInfo);
@@ -1035,7 +1036,7 @@ bool WhileNode::endsWithBranchStmt()
 {
     return (dynamic_cast<ReturnStmtNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<StopNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<SkipNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr);
 }
-void WhileNode::checkSemantics(SemanticsInfo &semanticsInfo)
+void WhileNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 {
     if (!condition->checkType(semanticsInfo, "BOOLTYPE"))
         throwSemanticError(line, "While loop condition doesn't evaluate to a boolean.");
