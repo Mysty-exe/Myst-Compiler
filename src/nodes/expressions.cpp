@@ -73,14 +73,14 @@ void BinaryExprNode::print(int depth) const
     std::cout << depthTabs << "\tRight:\n";
     right->print(depth + 2);
 }
-void BinaryExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo)
+void BinaryExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string containerName)
 {
-    left->lookForCallExprs(semanticsInfo);
-    right->lookForCallExprs(semanticsInfo);
+    left->lookForCallExprs(semanticsInfo, containerName);
+    right->lookForCallExprs(semanticsInfo, containerName);
 }
-bool BinaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type)
+bool BinaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string containerName)
 {
-    std::string leftType = left->inferType(semanticsInfo), rightType = right->inferType(semanticsInfo);
+    std::string leftType = left->inferType(semanticsInfo, containerName), rightType = right->inferType(semanticsInfo, containerName);
     if ((op == "and" || op == "or" || op == "&&" || op == "||" || op == ">" || op == "<" || op == ">=" || op == "<=") && type != "BOOLTYPE")
     {
         throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");
@@ -104,13 +104,13 @@ bool BinaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
                 throwSemanticError(line, "Can't compare these two types with operator '" + op + "'.");
         }
 
-        right->checkType(semanticsInfo, right->inferType(semanticsInfo));
-        left->checkType(semanticsInfo, left->inferType(semanticsInfo));
+        right->checkType(semanticsInfo, right->inferType(semanticsInfo, containerName), containerName);
+        left->checkType(semanticsInfo, left->inferType(semanticsInfo, containerName), containerName);
     }
     else
     {
-        right->checkType(semanticsInfo, type);
-        left->checkType(semanticsInfo, type);
+        right->checkType(semanticsInfo, type, containerName);
+        left->checkType(semanticsInfo, type, containerName);
     }
 
     if (op == "and" || op == "or" || op == "&&" || op == "||" || op == ">" || op == "<" || op == ">=" || op == "<=" || op == "==" || op == "!=")
@@ -138,9 +138,9 @@ bool BinaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
     this->resultType = type;
     return true;
 }
-std::string BinaryExprNode::inferType(SemanticsInfo &semanticsInfo)
+std::string BinaryExprNode::inferType(SemanticsInfo &semanticsInfo, std::string containerName)
 {
-    std::string leftType = left->inferType(semanticsInfo), rightType = right->inferType(semanticsInfo);
+    std::string leftType = left->inferType(semanticsInfo, containerName), rightType = right->inferType(semanticsInfo, containerName);
 
     if (op == "and" || op == "or" || op == "==" || op == "!=" || op == ">" || op == "<" || op == ">=" || op == "<=")
     {
@@ -517,13 +517,13 @@ void UnaryExprNode::print(int depth) const
     std::cout << depthTabs << "\tRight:" << std::endl;
     right->print(depth + 2);
 }
-void UnaryExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo)
+void UnaryExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string containerName)
 {
-    right->lookForCallExprs(semanticsInfo);
+    right->lookForCallExprs(semanticsInfo, containerName);
 }
-bool UnaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type)
+bool UnaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string containerName)
 {
-    std::string rightType = right->inferType(semanticsInfo);
+    std::string rightType = right->inferType(semanticsInfo, containerName);
     if (((op == "!" || op == "not") && type != "BOOLTYPE"))
     {
         throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");
@@ -546,15 +546,15 @@ bool UnaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &t
         return false;
     }
 
-    right->checkType(semanticsInfo, type);
-    this->operandType = right->inferType(semanticsInfo);
+    right->checkType(semanticsInfo, type, containerName);
+    this->operandType = right->inferType(semanticsInfo, containerName);
     this->resultType = type;
 
     return true;
 }
-std::string UnaryExprNode::inferType(SemanticsInfo &semanticsInfo)
+std::string UnaryExprNode::inferType(SemanticsInfo &semanticsInfo, std::string containerName)
 {
-    std::string rightType = right->inferType(semanticsInfo);
+    std::string rightType = right->inferType(semanticsInfo, containerName);
     if ((op == "!" || op == "not") && rightType != "BOOLTYPE")
     {
         throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");

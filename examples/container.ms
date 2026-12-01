@@ -7,5 +7,8 @@ bundle Player:
     int age
 
     Player(int a):
-        adfs.age = 45
+        age = 34
         return self
+
+    getX() -> int:
+        return self.age

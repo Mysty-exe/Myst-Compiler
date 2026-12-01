@@ -271,18 +271,18 @@ void Node::setLine(int line)
     this->line = line;
 }
 
-void Node::lookForCallExprs(SemanticsInfo &semanticsInfo)
+void Node::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string containerName)
 {
 }
 
-bool Node::checkType(SemanticsInfo &semanticsInfo, const std::string &type)
+bool Node::checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string containerName)
 {
     return true;
 }
-void Node::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
+void Node::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
 {
 }
-std::string Node::inferType(SemanticsInfo &semanticsInfo)
+std::string Node::inferType(SemanticsInfo &semanticsInfo, std::string containerName)
 {
     return "";
 }
@@ -366,7 +366,7 @@ void RootNode::print(int depth) const
         std::cout << std::endl;
     }
 }
-void RootNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
+void RootNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
 {
     semanticsInfo.addVisibleScope();
 
@@ -377,7 +377,7 @@ void RootNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
             func->addSignatureToTable(semanticsInfo, false);
 
         if (auto *bundle = dynamic_cast<BundleNode *>(child.get()))
-            bundle->checkSemantics(semanticsInfo);
+            bundle->checkSemantics(semanticsInfo, containerName);
 
         if (auto *block = dynamic_cast<BlockNode *>(child.get()))
         {
@@ -385,7 +385,7 @@ void RootNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
             {
                 if (auto *assignment = dynamic_cast<AssignNode *>(stmt.get()))
                 {
-                    assignment->checkSemantics(semanticsInfo);
+                    assignment->checkSemantics(semanticsInfo, containerName);
                     assignments.push_back(assignment);
                 }
             }
@@ -420,19 +420,19 @@ void RootNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
             for (std::unique_ptr<Node> &stmt : block->getStatements())
             {
                 if (dynamic_cast<AssignNode *>(stmt.get()) == nullptr)
-                    stmt->checkSemantics(semanticsInfo);
+                    stmt->checkSemantics(semanticsInfo, containerName);
             }
         }
 
         if (auto *bundle = dynamic_cast<BundleNode *>(child.get()))
-            bundle->checkSemantics(semanticsInfo);
+            bundle->checkSemantics(semanticsInfo, containerName);
 
         if (auto *func = dynamic_cast<FuncNode *>(child.get()))
-            func->checkSemantics(semanticsInfo);
+            func->checkSemantics(semanticsInfo, containerName);
     }
 
     for (AssignNode *assign : assignments)
-        assign->lookForCallExprs(semanticsInfo);
+        assign->lookForCallExprs(semanticsInfo, containerName);
 }
 
 void RootNode::sendWarnings(std::unordered_map<std::string, Scope> &symbolTable)
@@ -485,7 +485,7 @@ void LiteralNode<T>::print(int depth) const
 }
 
 template <typename T>
-bool LiteralNode<T>::checkType(SemanticsInfo &semanticsInfo, const std::string &type)
+bool LiteralNode<T>::checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string containerName)
 {
     if (this->type == "CHAR" && type == "CHARTYPE")
         return true;
@@ -502,7 +502,7 @@ bool LiteralNode<T>::checkType(SemanticsInfo &semanticsInfo, const std::string &
 }
 
 template <typename T>
-std::string LiteralNode<T>::inferType(SemanticsInfo &semanticsInfo)
+std::string LiteralNode<T>::inferType(SemanticsInfo &semanticsInfo, std::string containerName)
 {
     if constexpr (std::is_same_v<T, int>)
         return "INTTYPE";
@@ -705,7 +705,7 @@ void IdentifierNode::print(int depth) const
             std::cout << depthTabs << "\tFrom Bundle: " + bundle << std::endl;
     }
 }
-bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type)
+bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string containerName)
 {
     if (imported)
     {
@@ -730,6 +730,30 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
 
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
+        if (bundle.size() > 0)
+        {
+            auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]);
+            for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
+            {
+                if (symbol->getType() == "BUNDLE" && (bundle == "self" && symbol->getName() == containerName))
+                {
+                    BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
+                    for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
+                    {
+                        if (varSymbol->getType() == "VAR" && varSymbol->getName() == name)
+                        {
+                            if (varSymbol->getDataType() == type)
+                                this->type = varSymbol->getDataType();
+
+                            return (varSymbol->getDataType() == type);
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
         auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
         for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
         {
@@ -747,7 +771,7 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
     throwSemanticError(line, "'" + name + "' hasn't been declared.");
     return false;
 }
-std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo)
+std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string containerName)
 {
     if (imported)
     {
@@ -770,6 +794,28 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo)
 
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
+        if (bundle.size() > 0)
+        {
+            auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]);
+            for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
+            {
+                if (symbol->getType() == "BUNDLE" && (bundle == "self" && symbol->getName() == containerName))
+                {
+                    BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
+                    for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
+                    {
+                        if (varSymbol->getType() == "VAR" && varSymbol->getName() == containerName)
+                        {
+                            this->type = varSymbol->getDataType();
+                            return varSymbol->getDataType();
+                        }
+                    }
+                }
+            }
+
+            return "";
+        }
+
         auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
         for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
         {

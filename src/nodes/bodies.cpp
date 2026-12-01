@@ -160,7 +160,7 @@ void FuncNode::addSignatureToTable(SemanticsInfo &semanticsInfo, bool includePar
             semanticsInfo.addSymbol(scope, std::make_unique<VarSymbol>(parameter->getLine(), false, parameter->getName(), parameter->getType()));
     }
 }
-void FuncNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
+void FuncNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
 {
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
@@ -193,7 +193,7 @@ void FuncNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
     addSignatureToTable(semanticsInfo);
 
     if (!emptyFunction)
-        body->checkSemantics(semanticsInfo);
+        body->checkSemantics(semanticsInfo, containerName);
 
     for (Node *returnStmt : returnStmts)
     {
@@ -317,10 +317,10 @@ void BlockNode::print(int depth) const
     for (int i = 0; i < statements.size(); i++)
         statements[i]->print(depth + 1);
 }
-void BlockNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
+void BlockNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
 {
     for (std::unique_ptr<Node> &statement : statements)
-        statement->checkSemantics(semanticsInfo);
+        statement->checkSemantics(semanticsInfo, containerName);
 }
 void BlockNode::mapToGlobalIR(std::string &ir, std::string prefix)
 {
@@ -433,7 +433,7 @@ int BundleNode::getAlignSize()
 
     return maxSize;
 }
-void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
+void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
 {
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
@@ -510,13 +510,16 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
         auto funcSymbol = std::make_unique<FuncSymbol>(func->getLine(), true, func->getName(), func->getReturnType(), true, parameters);
         funcSymbols.push_back(std::move(funcSymbol));
 
+        auto bundle = std::make_unique<BundleSymbol>(line, name, varSymbols, funcSymbols);
+        semanticsInfo.addSymbol(semanticsInfo.getVisibleScope()[0], std::move(bundle));
+
         semanticsInfo.addVisibleScope();
 
         for (std::unique_ptr<ParamNode> &parameter : func->getParameters())
             semanticsInfo.addSymbol(semanticsInfo.getLatestVisibleScope(), std::make_unique<VarSymbol>(parameter->getLine(), false, parameter->getName(), parameter->getType()));
 
         for (std::unique_ptr<Node> &node : func->getStatements())
-            node->checkSemantics(semanticsInfo, true);
+            node->checkSemantics(semanticsInfo, name);
 
         semanticsInfo.removeScope();
         semanticsInfo.removeVisibleScope();
@@ -524,9 +527,6 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 
     if (!foundConstructor || functions.size() == 0)
         throwSemanticError(line, "No constructor was found in bundle '" + name + "'.");
-
-    auto bundle = std::make_unique<BundleSymbol>(line, name, varSymbols, funcSymbols);
-    semanticsInfo.addSymbol(semanticsInfo.getVisibleScope()[0], std::move(bundle));
 
     for (FuncNode *func : functions)
     {
@@ -545,9 +545,8 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
     std::string funcName = prefix + name;
     ir += "%" + funcName + " = type {\n";
     for (int i = 0; i < variables.size(); i++)
-    {
         ir += ((isDataType(variables[i]->getType()) ? "" : "%")) + mapTypeIR(variables[i]->getType()) + ((i == variables.size() - 1) ? "\n" : ", \n");
-    }
+
     ir += "}\n\n";
 
     ir += "define void @" + funcName + ".empty(ptr %self) {\nentry:\n";
@@ -571,12 +570,14 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
 
     for (FuncNode *func : functions)
     {
-        ir += "define void @" + funcName;
+        funcName = prefix + func->getName();
+
+        ir += "define " + (isDataType(func->getReturnType()) ? mapTypeIR(func->getReturnType()) : "void") + " @" + funcName;
         for (int i = 0; i < func->getParameters().size(); i++)
             if (func->getParameters()[i]->isReference())
                 ir += (i == func->getParameters().size() - 1) ? (".BORROW." + func->getParameters()[i]->getType()) : (".BORROW." + func->getParameters()[i]->getType() + ".");
             else
-                ir += (i == func->getParameters().size() - 1) ? (func->getParameters()[i]->getType()) : (func->getParameters()[i]->getType() + ".");
+                ir += (i == func->getParameters().size() - 1) ? ("." + func->getParameters()[i]->getType()) : ("." + func->getParameters()[i]->getType() + ".");
 
         ir += (func->getParameters().size() == 0) ? "(ptr %self" : "(ptr %self, ";
         for (int i = 0; i < func->getParameters().size(); i++)
@@ -591,12 +592,12 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
         }
         ir += ") {\nentry:\n";
 
-        if (func->getName() == funcName)
-            ir += "call void @" + funcName + ".empty(ptr %self)\n";
+        if (func->getName() == (prefix + name))
+            ir += "call void @" + (prefix + name) + ".empty(ptr %self)\n";
 
         for (int i = 0; i < variables.size(); i++)
         {
-            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %" + funcName + ", ptr %self, i32 0, i32 " + std::to_string(i) + "\n";
+            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %" + (prefix + name) + ", ptr %self, i32 0, i32 " + std::to_string(i) + "\n";
             llvmInfo.addTempVar({variables[i]->getName(), "bundleptr"});
         }
 
@@ -613,7 +614,10 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
         for (std::unique_ptr<Node> &node : func->getStatements())
             node->mapToIR(ir, llvmInfo, false, prefix);
 
-        ir += "ret void\n}\n\n";
+        if (func->getReturnType() == "void" || !(isDataType(func->getReturnType())))
+            ir += "ret void\n}\n\n";
+        else
+            ir += "}\n\n";
     }
 }
 
@@ -659,15 +663,15 @@ void IfStmtNode::setCurrentWhile(int currentStmt)
             branchBlock->setCurrentWhile(currentStmt);
     }
 }
-void IfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
+void IfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
 {
-    if (!condition->checkType(semanticsInfo, "BOOLTYPE"))
+    if (!condition->checkType(semanticsInfo, "BOOLTYPE", containerName))
         throwSemanticError(line, "If Statement condition doesn't evaluate to a boolean.");
 
     semanticsInfo.addVisibleScope();
 
     for (std::unique_ptr<Node> &stmtNode : body->getStatements())
-        stmtNode->checkSemantics(semanticsInfo);
+        stmtNode->checkSemantics(semanticsInfo, containerName);
 
     semanticsInfo.removeScope();
     semanticsInfo.removeVisibleScope();
@@ -779,14 +783,14 @@ void ElseIfStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, s
     for (std::unique_ptr<Node> &stmt : body->getStatements())
         stmt->mapToIR(ir, llvmInfo, global, prefix);
 }
-void ElseIfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
+void ElseIfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
 {
-    if (!condition->checkType(semanticsInfo, "BOOLTYPE"))
+    if (!condition->checkType(semanticsInfo, "BOOLTYPE", containerName))
         throwSemanticError(line, "Else If Statement condition doesn't evaluate to a boolean.");
 
     semanticsInfo.addVisibleScope();
     for (std::unique_ptr<Node> &stmtNode : body->getStatements())
-        stmtNode->checkSemantics(semanticsInfo);
+        stmtNode->checkSemantics(semanticsInfo, containerName);
 
     semanticsInfo.removeScope();
     semanticsInfo.removeVisibleScope();
@@ -851,11 +855,11 @@ bool ElseStmtNode::endsWithBranchStmt()
 {
     return (dynamic_cast<ReturnStmtNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<StopNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<SkipNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr);
 }
-void ElseStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
+void ElseStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
 {
     semanticsInfo.addVisibleScope();
     for (std::unique_ptr<Node> &stmtNode : body->getStatements())
-        stmtNode->checkSemantics(semanticsInfo);
+        stmtNode->checkSemantics(semanticsInfo, containerName);
 
     semanticsInfo.removeScope();
     semanticsInfo.removeVisibleScope();
@@ -933,10 +937,10 @@ void BranchBlockNode::setCurrentWhile(int currentWhile)
         }
     }
 }
-void BranchBlockNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
+void BranchBlockNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
 {
     for (std::unique_ptr<Node> &node : branches->getStatements())
-        node->checkSemantics(semanticsInfo);
+        node->checkSemantics(semanticsInfo, containerName);
 }
 void BranchBlockNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix)
 {
@@ -1060,14 +1064,14 @@ bool WhileNode::endsWithBranchStmt()
 {
     return (dynamic_cast<ReturnStmtNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<StopNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<SkipNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr);
 }
-void WhileNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
+void WhileNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
 {
-    if (!condition->checkType(semanticsInfo, "BOOLTYPE"))
+    if (!condition->checkType(semanticsInfo, "BOOLTYPE", containerName))
         throwSemanticError(line, "While loop condition doesn't evaluate to a boolean.");
 
     semanticsInfo.addVisibleScope();
     for (std::unique_ptr<Node> &stmtNode : body->getStatements())
-        stmtNode->checkSemantics(semanticsInfo);
+        stmtNode->checkSemantics(semanticsInfo, containerName);
 
     semanticsInfo.removeScope();
     semanticsInfo.removeVisibleScope();

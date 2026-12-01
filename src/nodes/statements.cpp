@@ -48,7 +48,7 @@ void CallExprNode::print(int depth) const
     for (int i = 0; i < arguments.size(); i++)
         arguments[i]->print(depth + 2);
 }
-void CallExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo)
+void CallExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string containerName)
 {
     if (name == "toChar" || name == "toBool" || name == "toInt" || name == "toDecimal")
         return;
@@ -64,7 +64,7 @@ void CallExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo)
             throwSemanticError(line, "Module '" + modName + "' was not found.");
 
         auto &scope = semanticsInfo.getPrefixSymbols().at(modName).at("1");
-        checkCallExprInScope(scope, semanticsInfo, returnType, funcSymbol, funcArgs, ambiguous, true);
+        checkCallExprInScope(scope, semanticsInfo, returnType, funcSymbol, funcArgs, ambiguous, true, containerName);
 
         if (ambiguous)
             throwSemanticError(line, "Couldn't decide on the correct function signature to use, functions are ambiguous.");
@@ -81,7 +81,7 @@ void CallExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo)
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
         auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
-        checkCallExprInScope(scope, semanticsInfo, returnType, funcSymbol, funcArgs, ambiguous, false);
+        checkCallExprInScope(scope, semanticsInfo, returnType, funcSymbol, funcArgs, ambiguous, false, containerName);
     }
 
     if (ambiguous)
@@ -93,7 +93,7 @@ void CallExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo)
     for (int i = 0; i < funcSymbol->getNumParameters(); i++)
         this->argTypes.push_back(funcSymbol->getParameters()[i]);
 }
-std::vector<int> CallExprNode::checkFuncArgs(SemanticsInfo &semanticsInfo, FuncSymbol *&funcSymbol)
+std::vector<int> CallExprNode::checkFuncArgs(SemanticsInfo &semanticsInfo, FuncSymbol *&funcSymbol, std::string containerName)
 {
     std::vector<int> result;
     for (int k = 0; k < funcSymbol->getParameters().size(); k++)
@@ -103,24 +103,24 @@ std::vector<int> CallExprNode::checkFuncArgs(SemanticsInfo &semanticsInfo, FuncS
         {
             p = p.substr(7);
 
-            if (arguments[k]->inferType(semanticsInfo) == p)
+            if (arguments[k]->inferType(semanticsInfo, containerName) == p)
                 result.push_back(0);
-            else if (canCoerceLossless(arguments[k]->inferType(semanticsInfo), p))
+            else if (canCoerceLossless(arguments[k]->inferType(semanticsInfo, containerName), p))
                 result.push_back(1);
-            else if (canCoerceLossy(arguments[k]->inferType(semanticsInfo), p))
+            else if (canCoerceLossy(arguments[k]->inferType(semanticsInfo, containerName), p))
                 result.push_back(2);
             else
                 result.push_back(-1);
         }
 
-        arguments[k]->checkType(semanticsInfo, funcSymbol->getParameters()[k]);
-        if (!canCoerce(arguments[k]->inferType(semanticsInfo), p))
+        arguments[k]->checkType(semanticsInfo, funcSymbol->getParameters()[k], containerName);
+        if (!canCoerce(arguments[k]->inferType(semanticsInfo, containerName), p))
         {
-            if (arguments[k]->inferType(semanticsInfo) == p)
+            if (arguments[k]->inferType(semanticsInfo, containerName) == p)
                 result.push_back(0);
-            else if (canCoerceLossless(arguments[k]->inferType(semanticsInfo), p))
+            else if (canCoerceLossless(arguments[k]->inferType(semanticsInfo, containerName), p))
                 result.push_back(1);
-            else if (canCoerceLossy(arguments[k]->inferType(semanticsInfo), p))
+            else if (canCoerceLossy(arguments[k]->inferType(semanticsInfo, containerName), p))
                 result.push_back(2);
             else
                 result.push_back(-1);
@@ -176,7 +176,7 @@ bool CallExprNode::isAmbiguousFunc(std::vector<int> current, std::vector<int> ne
 
     return (!betterThanA && !betterThanB) || (betterThanA && betterThanB);
 }
-void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsInfo, std::string type, FuncSymbol *&funcSymbol, std::vector<int> &funcArgs, bool &ambiguous, bool importing)
+void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsInfo, std::string type, FuncSymbol *&funcSymbol, std::vector<int> &funcArgs, bool &ambiguous, bool importing, std::string containerName)
 {
     for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
     {
@@ -194,7 +194,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
                 auto *derivedFuncSymbol = static_cast<FuncSymbol *>(func.get());
                 if ((type == "" || func->getDataType() == type || canCoerce(func->getDataType(), type)) && arguments.size() == func->getNumParameters())
                 {
-                    std::vector<int> next = checkFuncArgs(semanticsInfo, derivedFuncSymbol);
+                    std::vector<int> next = checkFuncArgs(semanticsInfo, derivedFuncSymbol, containerName);
                     if (validFunc(next) && (betterFunc(funcArgs, next) || funcArgs.size() == 0))
                     {
                         funcSymbol = derivedFuncSymbol;
@@ -209,7 +209,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
             auto *derivedSymbol = static_cast<FuncSymbol *>(symbol.get());
             if ((type == "" || symbol->getDataType() == type || canCoerce(symbol->getDataType(), type)) && arguments.size() == derivedSymbol->getNumParameters())
             {
-                std::vector<int> next = checkFuncArgs(semanticsInfo, derivedSymbol);
+                std::vector<int> next = checkFuncArgs(semanticsInfo, derivedSymbol, containerName);
                 if (next.size() > 0 && isAmbiguousFunc(funcArgs, next))
                 {
                     ambiguous = true;
@@ -225,7 +225,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
         }
     }
 }
-bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type)
+bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string containerName)
 {
     argTypes = {};
 
@@ -233,7 +233,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
     {
         if (arguments.size() == 1)
         {
-            std::string argType = arguments[0]->inferType(semanticsInfo);
+            std::string argType = arguments[0]->inferType(semanticsInfo, containerName);
             if (name == "toChar")
                 if (argType == "INTTYPE")
                     returnType = "CHARTYPE";
@@ -256,7 +256,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
                     throwSemanticError(line, "'" + name + "' can't be used with type '" + getDataTypeStr(argType) + "'.");
 
             argTypes.push_back(argType);
-            arguments[0]->checkType(semanticsInfo, argType);
+            arguments[0]->checkType(semanticsInfo, argType, containerName);
             return true;
         }
         else
@@ -280,7 +280,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
 
                 for (int j = 1; j < Token::builtInFunctions[i].size(); j++)
                 {
-                    std::string currentType = arguments[j - 1]->inferType(semanticsInfo);
+                    std::string currentType = arguments[j - 1]->inferType(semanticsInfo, containerName);
                     if ((Token::builtInFunctions[i][j] == "infer" || Token::builtInFunctions[i][j] == currentType))
                     {
                         argTypes.push_back(currentType);
@@ -291,7 +291,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
                 }
 
                 for (std::unique_ptr<Node> &arg : arguments)
-                    arg->checkType(semanticsInfo, arg->inferType(semanticsInfo));
+                    arg->checkType(semanticsInfo, arg->inferType(semanticsInfo, containerName), containerName);
 
                 if (found)
                     return true;
@@ -311,7 +311,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
             throwSemanticError(line, "Module '" + modName + "' was not found.");
 
         auto &scope = semanticsInfo.getPrefixSymbols().at(modName).at("1");
-        checkCallExprInScope(scope, semanticsInfo, type, funcSymbol, funcArgs, ambiguous, true);
+        checkCallExprInScope(scope, semanticsInfo, type, funcSymbol, funcArgs, ambiguous, true, containerName);
 
         if (ambiguous)
             throwSemanticError(line, "Couldn't decide on the correct function signature to use, functions are ambiguous.");
@@ -328,7 +328,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
         auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
-        checkCallExprInScope(scope, semanticsInfo, type, funcSymbol, funcArgs, ambiguous, false);
+        checkCallExprInScope(scope, semanticsInfo, type, funcSymbol, funcArgs, ambiguous, false, containerName);
     }
 
     if (ambiguous)
@@ -342,12 +342,12 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
 
     return true;
 }
-void CallExprNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
+void CallExprNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
 {
-    checkType(semanticsInfo, "");
+    checkType(semanticsInfo, "", containerName);
 }
 
-std::string CallExprNode::inferType(SemanticsInfo &semanticsInfo)
+std::string CallExprNode::inferType(SemanticsInfo &semanticsInfo, std::string containerName)
 {
     if (name == "print" || name == "input" || name == "exit")
         return "";
@@ -639,11 +639,11 @@ void AssignNode::print(int depth) const
     std::cout << depthTabs << "\tRight Side: " << std::endl;
     value->print(depth + 2);
 }
-void AssignNode::lookForCallExprs(SemanticsInfo &semanticsInfo)
+void AssignNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string containerName)
 {
-    value->lookForCallExprs(semanticsInfo);
+    value->lookForCallExprs(semanticsInfo, containerName);
 }
-void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
+void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
 {
     if (identifier->getType() != "")
     {
@@ -663,13 +663,13 @@ void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
 
         if (identifier->getType() == "INFER")
         {
-            std::string t = value->inferType(semanticsInfo);
+            std::string t = value->inferType(semanticsInfo, containerName);
             identifier->setType(t);
-            value->checkType(semanticsInfo, identifier->getType());
+            value->checkType(semanticsInfo, identifier->getType(), containerName);
             std::unique_ptr<VarSymbol> varSymbol = std::make_unique<VarSymbol>(line, false, identifier->getName(), t);
             semanticsInfo.addSymbol(semanticsInfo.getLatestVisibleScope(), std::move(varSymbol));
         }
-        else if (value->checkType(semanticsInfo, identifier->getType()) || canCoerce(value->inferType(semanticsInfo), identifier->getType()))
+        else if (value->checkType(semanticsInfo, identifier->getType(), containerName) || canCoerce(value->inferType(semanticsInfo, containerName), identifier->getType()))
         {
             std::unique_ptr<VarSymbol> varSymbol = std::make_unique<VarSymbol>(line, false, identifier->getName(), identifier->getType());
             semanticsInfo.addSymbol(semanticsInfo.getLatestVisibleScope(), std::move(varSymbol));
@@ -681,12 +681,34 @@ void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
     {
         for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
         {
+            if (identifier->getBundle().size() > 0)
+            {
+                auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]);
+                for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
+                {
+                    if (symbol->getType() == "BUNDLE" && (identifier->getBundle() == "self" && symbol->getName() == containerName))
+                    {
+                        BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
+                        for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
+                        {
+                            if (varSymbol->getType() == "VAR" && varSymbol->getName() == identifier->getName())
+                            {
+                                identifier->setType(varSymbol->getDataType());
+                                return;
+                            }
+                        }
+                    }
+                }
+
+                break;
+            }
+
             auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
             for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
             {
                 if (symbol->getType() == "VAR" && symbol->getName() == identifier->getName())
                 {
-                    if (value->checkType(semanticsInfo, symbol->getDataType()) || canCoerce(symbol->getDataType(), value->inferType(semanticsInfo)))
+                    if (value->checkType(semanticsInfo, symbol->getDataType(), containerName) || canCoerce(symbol->getDataType(), value->inferType(semanticsInfo, containerName)))
                     {
                         identifier->setType(symbol->getDataType());
                         return;
@@ -773,7 +795,7 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
                             if (identifier == nullptr && returnType != "void")
                                 throwSemanticError(line, "Return statement found without an identifier.");
 
-                            if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType) && !canCoerce(identifier->inferType(semanticsInfo), returnType))
+                            if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType, containerName) && !canCoerce(identifier->inferType(semanticsInfo, containerName), returnType))
                                 throwSemanticError(line, "Return statement doesn't return the required return type.");
 
                             if (returnType == "void" && identifier != nullptr)
@@ -795,7 +817,7 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
                     if (returnType == "void" && identifier != nullptr)
                         throwSemanticError(line, "Return statement found in a function that doesn't have a return type.");
 
-                    if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType) && !canCoerce(identifier->inferType(semanticsInfo), returnType))
+                    if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType, containerName) && !canCoerce(identifier->inferType(semanticsInfo, containerName), returnType))
                         throwSemanticError(line, "Return statement doesn't return the required return type.");
                 }
             }

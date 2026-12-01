@@ -146,10 +146,10 @@ protected:
 public:
     Node();
     virtual ~Node() = default;
-    virtual void lookForCallExprs(SemanticsInfo &semanticsInfo);
-    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type);
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false);
-    virtual std::string inferType(SemanticsInfo &semanticsInfo);
+    virtual void lookForCallExprs(SemanticsInfo &semanticsInfo, std::string containerName = "");
+    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string containerName);
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName = "");
+    virtual std::string inferType(SemanticsInfo &semanticsInfo, std::string containerName);
     virtual void loadVariables(std::string &ir, std::string &newType, std::vector<std::string> &loadedVars, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "");
     virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "");
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "");
@@ -182,7 +182,7 @@ public:
     std::unique_ptr<Node> &getGlobalCode();
     void setGlobalCode(std::unique_ptr<Node> block);
     std::vector<std::unique_ptr<Node>> &getChildren();
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
     virtual void print(int depth = 0) const override;
     void sendWarnings(std::unordered_map<std::string, Scope> &symbolTable);
 };
@@ -199,8 +199,8 @@ public:
     ~LiteralNode() override;
     void print(int depth) const;
 
-    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type) override;
-    virtual std::string inferType(SemanticsInfo &semanticsInfo) override;
+    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string containerName) override;
+    virtual std::string inferType(SemanticsInfo &semanticsInfo, std::string containerName) override;
     virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
 };
@@ -236,8 +236,8 @@ public:
     bool isImported();
     void setImported(std::string modName);
     virtual void print(int depth = 0) const override;
-    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type) override;
-    virtual std::string inferType(SemanticsInfo &semanticsInfo) override;
+    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string containerName) override;
+    virtual std::string inferType(SemanticsInfo &semanticsInfo, std::string containerName) override;
     virtual void loadVariables(std::string &ir, std::string &newType, std::vector<std::string> &loadedVars, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
@@ -262,9 +262,9 @@ public:
     std::string getResultType() const;
     void traverseBinary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix = "");
     virtual void print(int depth = 0) const override;
-    virtual void lookForCallExprs(SemanticsInfo &semanticsInfo) override;
-    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type) override;
-    virtual std::string inferType(SemanticsInfo &semanticsInfo) override;
+    virtual void lookForCallExprs(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
+    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string containerName) override;
+    virtual std::string inferType(SemanticsInfo &semanticsInfo, std::string containerName) override;
     virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
 };
 
@@ -287,9 +287,9 @@ public:
     std::string getResultType() const;
     void traverseUnary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix = "");
     virtual void print(int depth = 0) const override;
-    virtual void lookForCallExprs(SemanticsInfo &semanticsInfo) override;
-    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type) override;
-    virtual std::string inferType(SemanticsInfo &semanticsInfo) override;
+    virtual void lookForCallExprs(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
+    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string containerName) override;
+    virtual std::string inferType(SemanticsInfo &semanticsInfo, std::string containerName) override;
     virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
 };
 
@@ -301,8 +301,8 @@ private:
     std::vector<std::unique_ptr<Node>> arguments;
     bool imported;
 
-    std::vector<int> checkFuncArgs(SemanticsInfo &semanticsInfo, FuncSymbol *&funcSymbol);
-    void checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsInfo, std::string type, FuncSymbol *&funcSymbol, std::vector<int> &funcArgs, bool &ambiguous, bool importing);
+    std::vector<int> checkFuncArgs(SemanticsInfo &semanticsInfo, FuncSymbol *&funcSymbol, std::string containerName);
+    void checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsInfo, std::string type, FuncSymbol *&funcSymbol, std::vector<int> &funcArgs, bool &ambiguous, bool importing, std::string containerName);
     bool validFunc(std::vector<int> current);
     bool betterFunc(std::vector<int> current, std::vector<int> next);
     bool isAmbiguousFunc(std::vector<int> current, std::vector<int> next);
@@ -316,10 +316,10 @@ public:
     void setBundle(std::string bundle);
     void setImported(std::string modName);
     virtual void print(int depth = 0) const override;
-    virtual void lookForCallExprs(SemanticsInfo &semanticsInfo) override;
-    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type) override;
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
-    virtual std::string inferType(SemanticsInfo &semanticsInfo) override;
+    virtual void lookForCallExprs(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
+    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string containerName) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
+    virtual std::string inferType(SemanticsInfo &semanticsInfo, std::string containerName) override;
     virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
 };
@@ -340,8 +340,8 @@ public:
     std::unique_ptr<Node> &getValue();
     bool isDeclared() const;
     virtual void print(int depth = 0) const override;
-    virtual void lookForCallExprs(SemanticsInfo &semanticsInfo) override;
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
+    virtual void lookForCallExprs(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
 };
 
@@ -374,7 +374,7 @@ public:
     void clearStatments();
     int getNumStatements() const;
     std::vector<std::unique_ptr<Node>> &getStatements();
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
     void mapToGlobalIR(std::string &ir, std::string prefix);
     void mapImportsToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::vector<std::string> imports);
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
@@ -420,7 +420,7 @@ public:
     std::vector<Node *> &getReturnStatements();
     virtual void print(int depth = 0) const override;
     void addSignatureToTable(SemanticsInfo &semanticsInfo, bool includeParams = true);
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
 };
@@ -438,7 +438,7 @@ public:
     ~BundleNode() override;
     virtual void print(int depth = 0) const override;
     int getAlignSize();
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix);
 };
 
@@ -455,7 +455,7 @@ public:
     void setCurrentWhile(int currentStmt);
     bool endsWithBranchStmt();
     void mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix = "");
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
 };
@@ -473,7 +473,7 @@ public:
     void setCurrentWhile(int currentStmt);
     bool endsWithBranchStmt();
     void mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix = "");
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
 };
@@ -489,7 +489,7 @@ public:
     virtual void print(int depth = 0) const override;
     void setCurrentWhile(int currentStmt);
     bool endsWithBranchStmt();
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
 };
@@ -507,7 +507,7 @@ public:
     void setCurrentWhile(int currentStmt);
     void addBranch(std::unique_ptr<Node> branch);
     virtual void print(int depth = 0) const override;
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
     virtual bool returnValueInPath();
@@ -528,7 +528,7 @@ public:
     void setSkip(bool skip);
     virtual void print(int depth = 0) const override;
     bool endsWithBranchStmt();
-    virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
+    virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
 };
