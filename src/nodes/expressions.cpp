@@ -426,7 +426,7 @@ void BinaryExprNode::traverseBinary(std::string &ir, std::string &newType, LLVMI
         traverseExrpExpr(ir, newType, llvmInfo, global, prefix);
     }
 }
-void BinaryExprNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void BinaryExprNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix)
 {
     traverseBinary(ir, newType, llvmInfo, global, prefix);
 
@@ -463,7 +463,7 @@ void BinaryExprNode::storeValue(std::string &ir, std::string &newType, const std
             if (!inScope)
                 continue;
 
-            if (tempVarMap[i][j].size() == 2 && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "ptr")
+            if (tempVarMap[i][j].size() == 2 && ((tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "ptr") || (bundleName == "self" && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "bundleptr")))
             {
                 globalVar = false;
                 if (operandType != newType)
@@ -664,7 +664,7 @@ void UnaryExprNode::traverseUnary(std::string &ir, std::string &newType, LLVMInf
         traverseLiteral(ir, newType, llvmInfo, global, prefix);
     }
 }
-void UnaryExprNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void UnaryExprNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix)
 {
     traverseUnary(ir, newType, llvmInfo, global, prefix);
 
@@ -688,7 +688,7 @@ void UnaryExprNode::storeValue(std::string &ir, std::string &newType, const std:
             if (!inScope)
                 continue;
 
-            if (tempVarMap[i][j].size() == 2 && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "ptr")
+            if (tempVarMap[i][j].size() == 2 && ((tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "ptr") || (bundleName == "self" && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "bundleptr")))
             {
                 globalVar = false;
 

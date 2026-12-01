@@ -151,7 +151,7 @@ public:
     virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false);
     virtual std::string inferType(SemanticsInfo &semanticsInfo);
     virtual void loadVariables(std::string &ir, std::string &newType, std::vector<std::string> &loadedVars, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "");
-    virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "");
+    virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "");
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "");
     virtual void findReturnStmts(std::vector<Node *> &stmts);
     virtual bool returnValueInPath();
@@ -201,7 +201,7 @@ public:
 
     virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type) override;
     virtual std::string inferType(SemanticsInfo &semanticsInfo) override;
-    virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
+    virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
 };
 
@@ -230,6 +230,7 @@ public:
     std::string getType() const;
     void setName(std::string name);
     void setType(std::string type);
+    std::string getBundle();
     void setBundle(std::string bundle);
     std::string getModName() const;
     bool isImported();
@@ -238,7 +239,7 @@ public:
     virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type) override;
     virtual std::string inferType(SemanticsInfo &semanticsInfo) override;
     virtual void loadVariables(std::string &ir, std::string &newType, std::vector<std::string> &loadedVars, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
-    virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
+    virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
 };
 
@@ -264,7 +265,7 @@ public:
     virtual void lookForCallExprs(SemanticsInfo &semanticsInfo) override;
     virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type) override;
     virtual std::string inferType(SemanticsInfo &semanticsInfo) override;
-    virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
+    virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
 };
 
 struct UnaryExprNode : Node
@@ -289,7 +290,7 @@ public:
     virtual void lookForCallExprs(SemanticsInfo &semanticsInfo) override;
     virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type) override;
     virtual std::string inferType(SemanticsInfo &semanticsInfo) override;
-    virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
+    virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
 };
 
 struct CallExprNode : Node
@@ -319,7 +320,7 @@ public:
     virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type) override;
     virtual void checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer = false) override;
     virtual std::string inferType(SemanticsInfo &semanticsInfo) override;
-    virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
+    virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
 };
 

@@ -406,7 +406,7 @@ std::string CallExprNode::inferType(SemanticsInfo &semanticsInfo)
     throwSemanticError(line, "function '" + name + "' hasn't been declared.");
     return "";
 }
-void CallExprNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void CallExprNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix)
 {
     mapToIR(ir, llvmInfo, global, prefix);
 
@@ -444,7 +444,7 @@ void CallExprNode::storeValue(std::string &ir, std::string &newType, const std::
             if (!inScope)
                 continue;
 
-            if (tempVarMap[i][j].size() == 2 && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "ptr")
+            if (tempVarMap[i][j].size() == 2 && ((tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "ptr") || (bundleName == "self" && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "bundleptr")))
             {
                 globalVar = false;
                 ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr %" + std::to_string(j + 1) + ", align " + mapNumBytesIR(llvmType) + "\n";
@@ -507,7 +507,7 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
 
             std::vector<std::string> loadedVars;
             arguments[i]->loadVariables(ir, argTypes[i], loadedVars, llvmInfo, global, prefix);
-            arguments[i]->storeValue(ir, argTypes[i], callArg, llvmInfo, false, prefix);
+            arguments[i]->storeValue(ir, argTypes[i], callArg, "", llvmInfo, false, prefix);
 
             ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load " + mapTypeIR(argTypes[i]) + ", ptr %" + loadTemp + ", align " + mapNumBytesIR(argTypes[i]) + "\n";
             llvmInfo.addTempVar({callArg, "ptr"});
@@ -609,7 +609,7 @@ AssignNode::AssignNode(std::unique_ptr<IdentifierNode> &identifier, std::unique_
     this->value = std::move(value);
     this->line = line;
 
-    if (identifier->getName() == "self")
+    if (this->identifier->getName() == "self")
         throwSyntaxError(line, "`self` can't be used as a variable name.");
 }
 AssignNode::~AssignNode()
@@ -715,7 +715,7 @@ void AssignNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
         loadedVars;
     std::string newType = identifier->getType();
     value->loadVariables(ir, newType, loadedVars, llvmInfo, global, prefix);
-    value->storeValue(ir, newType, prefix + identifier->getName(), llvmInfo, global, prefix);
+    value->storeValue(ir, newType, prefix + identifier->getName(), identifier->getBundle(), llvmInfo, global, prefix);
 }
 
 ReturnStmtNode::ReturnStmtNode(int line, std::unique_ptr<Node> identifier)
@@ -746,7 +746,6 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
     {
         if (isSelf->getName() == "self")
         {
-            std::cout << returnType << ", " << containerName << std::endl;
             if (containerName.size() == 0)
                 throwSemanticError(line, "Self can't be returned outside of a bundle.");
 
@@ -825,7 +824,7 @@ void ReturnStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, s
         llvmInfo.addTempVar({".return_" + loadTemp, "ptr"});
 
         identifier->loadVariables(ir, returnType, loadedVars, llvmInfo, false, prefix);
-        identifier->storeValue(ir, returnType, ".return_" + loadTemp, llvmInfo, false, prefix);
+        identifier->storeValue(ir, returnType, ".return_" + loadTemp, "", llvmInfo, false, prefix);
 
         ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load " + type + ", ptr %" + loadTemp + ", align " + mapNumBytesIR(returnType) + "\n";
         ir += "ret " + type + " %" + std::to_string(llvmInfo.getNextTempVar()) + "\n";

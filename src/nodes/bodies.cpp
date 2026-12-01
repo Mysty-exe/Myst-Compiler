@@ -515,9 +515,6 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, bool inContainer)
         for (std::unique_ptr<ParamNode> &parameter : func->getParameters())
             semanticsInfo.addSymbol(semanticsInfo.getLatestVisibleScope(), std::make_unique<VarSymbol>(parameter->getLine(), false, parameter->getName(), parameter->getType()));
 
-        for (IdentifierNode *identifier : variables)
-            semanticsInfo.addSymbol(semanticsInfo.getLatestVisibleScope(), std::make_unique<VarSymbol>(identifier->getLine(), true, identifier->getName(), identifier->getType()));
-
         for (std::unique_ptr<Node> &node : func->getStatements())
             node->checkSemantics(semanticsInfo, true);
 
@@ -600,7 +597,7 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
         for (int i = 0; i < variables.size(); i++)
         {
             ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %" + funcName + ", ptr %self, i32 0, i32 " + std::to_string(i) + "\n";
-            llvmInfo.addTempVar({variables[i]->getName(), "ptr"});
+            llvmInfo.addTempVar({variables[i]->getName(), "bundleptr"});
         }
 
         for (int i = 0; i < func->getParameters().size(); i++)
@@ -689,7 +686,7 @@ void IfStmtNode::mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool global, 
 
     std::string newType = "BOOLTYPE";
     condition->loadVariables(ir, newType, loadedVars, llvmInfo, global, prefix);
-    condition->storeValue(ir, newType, ".ifcondition_" + loadTemp, llvmInfo, false, prefix);
+    condition->storeValue(ir, newType, ".ifcondition_" + loadTemp, "", llvmInfo, false, prefix);
     ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load i1" + ", ptr %" + loadTemp + ", align 1" + "\n";
     llvmInfo.addTempVar({".ifnode_" + loadTemp, "ptr"});
 }
@@ -773,7 +770,7 @@ void ElseIfStmtNode::mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool glob
 
     std::string newType = "BOOLTYPE";
     condition->loadVariables(ir, newType, loadedVars, llvmInfo, global, prefix);
-    condition->storeValue(ir, newType, ".elseifcondition_" + loadTemp, llvmInfo, false, prefix);
+    condition->storeValue(ir, newType, ".elseifcondition_" + loadTemp, "", llvmInfo, false, prefix);
     ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load i1" + ", ptr %" + loadTemp + ", align 1" + "\n";
     llvmInfo.addTempVar({".elseifnode_" + loadTemp, "ptr"});
 }
@@ -1089,7 +1086,7 @@ void WhileNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::s
 
     std::string newType = "BOOLTYPE";
     condition->loadVariables(ir, newType, loadedVars, llvmInfo, global, prefix);
-    condition->storeValue(ir, newType, ".whilenode_" + loadTemp, llvmInfo, false, prefix);
+    condition->storeValue(ir, newType, ".whilenode_" + loadTemp, "", llvmInfo, false, prefix);
 
     std::string condTemp = std::to_string(llvmInfo.getNextTempVar());
     ir += "%" + condTemp + " = load i1" + ", ptr %" + loadTemp + ", align 1" + "\n";

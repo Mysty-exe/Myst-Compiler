@@ -62,9 +62,13 @@ public:
 
 struct VarSymbol : Symbol
 {
+private:
+    bool inBundle;
+
 public:
-    VarSymbol(int line, bool used, std::string name, std::string type) : Symbol(line, used, name, type)
+    VarSymbol(int line, bool used, std::string name, std::string type, bool inBundle = false) : Symbol(line, used, name, type)
     {
+        this->inBundle = inBundle;
     }
 
     ~VarSymbol() override

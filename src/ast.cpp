@@ -486,7 +486,7 @@ std::unique_ptr<Node> AbstractSyntaxTree::buildLiteral(const std::vector<Token> 
     return nullptr;
 }
 
-std::unique_ptr<CallExprNode> AbstractSyntaxTree::buildCallExpr(const std::vector<Token> &line, int start, int end)
+std::unique_ptr<CallExprNode> AbstractSyntaxTree::buildCallExpr(const std::vector<Token> &line, int start, int end, bool inBundle)
 {
     if (line[start].getToken() == "IDENTIFIER" && line[end].getToken() == "RPAREN")
     {
@@ -541,13 +541,13 @@ std::unique_ptr<CallExprNode> AbstractSyntaxTree::buildCallExpr(const std::vecto
             if (line[i].getToken() == "COMMA" && lparen == rparen)
             {
                 rparen = 0, lparen = 0;
-                arguments.push_back(buildIdentifier(line, startArg, i - 1));
+                arguments.push_back(buildIdentifier(line, startArg, i - 1, inBundle));
                 startArg = i + 1;
             }
         }
 
         if (startArg <= end - 1)
-            arguments.push_back(buildIdentifier(line, startArg, end - 1));
+            arguments.push_back(buildIdentifier(line, startArg, end - 1, inBundle));
 
         std::unique_ptr<CallExprNode> callExpression = std::make_unique<CallExprNode>(name, arguments, line[start].getLineNumber());
 
@@ -557,6 +557,12 @@ std::unique_ptr<CallExprNode> AbstractSyntaxTree::buildCallExpr(const std::vecto
         if (bundle != "")
             callExpression->setBundle(bundle);
 
+        if (name == "self")
+            throwSyntaxError(line[start].getLineNumber(), "'self' can't be used as a call expression.");
+
+        if (!inBundle && bundle == "self")
+            throwSyntaxError(line[start].getLineNumber(), "'self' can't be used as an identifier name.");
+
         return callExpression;
     }
 
@@ -564,7 +570,7 @@ std::unique_ptr<CallExprNode> AbstractSyntaxTree::buildCallExpr(const std::vecto
     return nullptr;
 }
 
-std::unique_ptr<Node> AbstractSyntaxTree::buildExpression(const std::vector<Token> &line, int start, int end)
+std::unique_ptr<Node> AbstractSyntaxTree::buildExpression(const std::vector<Token> &line, int start, int end, bool inBundle)
 {
     int lparen = 0, rparen = 0;
     int splitIndex = -1, currentLevel = -1;
@@ -602,7 +608,7 @@ std::unique_ptr<Node> AbstractSyntaxTree::buildExpression(const std::vector<Toke
 
     if (splitIndex != -1 && splitIndex != start)
     {
-        std::unique_ptr<BinaryExprNode> binaryExpr = std::make_unique<BinaryExprNode>(line[splitIndex].getValue(), buildIdentifier(line, start, splitIndex - 1), buildIdentifier(line, splitIndex + 1, end), line[splitIndex].getLineNumber());
+        std::unique_ptr<BinaryExprNode> binaryExpr = std::make_unique<BinaryExprNode>(line[splitIndex].getValue(), buildIdentifier(line, start, splitIndex - 1, inBundle), buildIdentifier(line, splitIndex + 1, end, inBundle), line[splitIndex].getLineNumber());
         return binaryExpr;
     }
 
@@ -620,20 +626,23 @@ std::unique_ptr<Node> AbstractSyntaxTree::buildExpression(const std::vector<Toke
                 endIdentifier = i - 1;
         }
 
-        std::unique_ptr<UnaryExprNode> unaryExpr = std::make_unique<UnaryExprNode>(line[start].getValue(), buildIdentifier(line, start + 1, endIdentifier), line[start].getLineNumber());
+        std::unique_ptr<UnaryExprNode> unaryExpr = std::make_unique<UnaryExprNode>(line[start].getValue(), buildIdentifier(line, start + 1, endIdentifier, inBundle), line[start].getLineNumber());
         return unaryExpr;
     }
 
     return nullptr;
 }
 
-std::unique_ptr<Node> AbstractSyntaxTree::buildIdentifier(const std::vector<Token> &line, int start, int end)
+std::unique_ptr<Node> AbstractSyntaxTree::buildIdentifier(const std::vector<Token> &line, int start, int end, bool inBundle)
 {
     if (end - start == 0)
     {
         if (line[start].getToken() == "IDENTIFIER")
         {
             std::unique_ptr<IdentifierNode> identifier = std::make_unique<IdentifierNode>(line[start].getValue(), line[start].getLineNumber());
+            if (identifier->getName() == "self")
+                throwSyntaxError(line[start].getLineNumber(), "'self' can't be used as an identifier name.");
+
             return identifier;
         }
         else
@@ -641,12 +650,12 @@ std::unique_ptr<Node> AbstractSyntaxTree::buildIdentifier(const std::vector<Toke
     }
     else if (hasOperator(line, start, end))
     {
-        return buildExpression(line, start, end);
+        return buildExpression(line, start, end, inBundle);
     }
     else
     {
         if (line[start].getToken() == "LPAREN" && line[end].getToken() == "RPAREN")
-            return buildIdentifier(line, start + 1, end - 1);
+            return buildIdentifier(line, start + 1, end - 1, inBundle);
 
         bool imported = line[start].getToken() == "IDENTIFIER" && line[start + 1].getToken() == "DOUBLECOLON";
         if (imported)
@@ -657,12 +666,21 @@ std::unique_ptr<Node> AbstractSyntaxTree::buildIdentifier(const std::vector<Toke
                 {
                     std::unique_ptr<IdentifierNode> identifier = std::make_unique<IdentifierNode>(line[start + 4].getValue(), line[start].getLineNumber());
                     identifier->setBundle(line[start + 2].getValue());
+
+                    if (!inBundle && line[start + 2].getValue() == "self")
+                        throwSyntaxError(line[start].getLineNumber(), "'self' can't be used as an identifier name.");
+                    if (identifier->getName() == "self")
+                        throwSyntaxError(line[start].getLineNumber(), "'self' can't be used as an identifier name.");
+
                     identifier->setImported(line[start].getValue());
                     return identifier;
                 }
                 else
                 {
                     std::unique_ptr<IdentifierNode> identifier = std::make_unique<IdentifierNode>(line[start + 2].getValue(), line[start].getLineNumber());
+                    if (identifier->getName() == "self")
+                        throwSyntaxError(line[start].getLineNumber(), "'self' can't be used as an identifier name.");
+
                     identifier->setImported(line[start].getValue());
                     return identifier;
                 }
@@ -676,6 +694,9 @@ std::unique_ptr<Node> AbstractSyntaxTree::buildIdentifier(const std::vector<Toke
                 {
                     std::unique_ptr<IdentifierNode> identifier = std::make_unique<IdentifierNode>(line[start + 2].getValue(), line[start].getLineNumber());
                     identifier->setBundle(line[start].getValue());
+
+                    if (!inBundle && line[start].getValue() == "self")
+                        throwSyntaxError(line[start].getLineNumber(), "'self' can't be used as an identifier name.");
                     if (identifier->getName() == "self")
                         throwSyntaxError(line[start].getLineNumber(), "'self' can't be used as an identifier name.");
 
@@ -692,11 +713,11 @@ std::unique_ptr<Node> AbstractSyntaxTree::buildIdentifier(const std::vector<Toke
             }
         }
 
-        return buildCallExpr(line, start, end);
+        return buildCallExpr(line, start, end, inBundle);
     }
 }
 
-std::unique_ptr<BranchBlockNode> AbstractSyntaxTree::getIfStatement(int index, const std::vector<std::vector<Token>> &tokens, int &line, int currentIndent, bool inFunction, bool inLoop)
+std::unique_ptr<BranchBlockNode> AbstractSyntaxTree::getIfStatement(int index, const std::vector<std::vector<Token>> &tokens, int &line, int currentIndent, bool inBundle, bool inFunction, bool inLoop)
 {
     if (getNthToken(tokens[line], 1).getToken() != "IF")
         throwSyntaxError(tokens[line][0].getLineNumber(), "Unexpected 'if' statement found.");
@@ -707,9 +728,9 @@ std::unique_ptr<BranchBlockNode> AbstractSyntaxTree::getIfStatement(int index, c
     if (getNthToken(tokens[line - 1], -1).getToken() != "COLON")
         throwSyntaxError(line - 1, "Expected ':' at the end of 'if' statement.");
 
-    std::unique_ptr<Node> condition = buildIdentifier(tokens[line - 1], index + 1, tokens[line - 1].size() - 3);
+    std::unique_ptr<Node> condition = buildIdentifier(tokens[line - 1], index + 1, tokens[line - 1].size() - 3, inBundle);
 
-    std::unique_ptr<BlockNode> block = buildBlock(tokens, line, currentIndent + 1, inFunction, inLoop);
+    std::unique_ptr<BlockNode> block = buildBlock(tokens, line, currentIndent + 1, inBundle, inFunction, inLoop);
     if (block->getNumStatements() == 0)
         throwSyntaxError(ifLine, "Missing body in 'if' statement.");
 
@@ -720,7 +741,7 @@ std::unique_ptr<BranchBlockNode> AbstractSyntaxTree::getIfStatement(int index, c
     return branchBlock;
 }
 
-void AbstractSyntaxTree::addElseIfStatement(int index, std::unique_ptr<BlockNode> &blockNode, const std::vector<std::vector<Token>> &tokens, int &line, int currentIndent, bool inFunction, bool inLoop)
+void AbstractSyntaxTree::addElseIfStatement(int index, std::unique_ptr<BlockNode> &blockNode, const std::vector<std::vector<Token>> &tokens, int &line, int currentIndent, bool inBundle, bool inFunction, bool inLoop)
 {
     if (getNthToken(tokens[line], 1).getToken() != "ELSEIF")
         throwSyntaxError(tokens[line][0].getLineNumber(), "Unexpected 'elseif' statement found.");
@@ -732,10 +753,10 @@ void AbstractSyntaxTree::addElseIfStatement(int index, std::unique_ptr<BlockNode
         throwSyntaxError(line, "'elseif' statement found without a preceding 'if' statement.");
     if (getNthToken(tokens[line - 1], -1).getToken() != "COLON")
         throwSyntaxError(line - 1, "Expected ':' at the end of elseif statement.");
-    std::unique_ptr<Node> condition = buildIdentifier(tokens[line - 1], index + 1, tokens[line - 1].size() - 3);
+    std::unique_ptr<Node> condition = buildIdentifier(tokens[line - 1], index + 1, tokens[line - 1].size() - 3, inBundle);
     condition->setLine(line);
 
-    std::unique_ptr<BlockNode> block = buildBlock(tokens, line, currentIndent + 1, inFunction, inLoop);
+    std::unique_ptr<BlockNode> block = buildBlock(tokens, line, currentIndent + 1, inBundle, inFunction, inLoop);
     if (block->getNumStatements() == 0)
         throwSyntaxError(elseIfLine, "Missing body in 'elseif' statement.");
 
@@ -745,7 +766,7 @@ void AbstractSyntaxTree::addElseIfStatement(int index, std::unique_ptr<BlockNode
     branchBlock->addBranch(std::move(elseIfStmt));
 }
 
-void AbstractSyntaxTree::addElseStatement(int index, std::unique_ptr<BlockNode> &blockNode, const std::vector<std::vector<Token>> &tokens, int &line, int currentIndent, bool inFunction, bool inLoop)
+void AbstractSyntaxTree::addElseStatement(int index, std::unique_ptr<BlockNode> &blockNode, const std::vector<std::vector<Token>> &tokens, int &line, int currentIndent, bool inBundle, bool inFunction, bool inLoop)
 {
     if (getNthToken(tokens[line], 1).getToken() != "ELSE")
         throwSyntaxError(tokens[line][0].getLineNumber(), "Unexpected 'else' statement found.");
@@ -763,7 +784,7 @@ void AbstractSyntaxTree::addElseStatement(int index, std::unique_ptr<BlockNode> 
     if (numValidTokens != 2)
         throwSyntaxError(line - 1, "Line couldn't be parsed.");
 
-    std::unique_ptr<BlockNode> block = buildBlock(tokens, line, currentIndent + 1, inFunction, inLoop);
+    std::unique_ptr<BlockNode> block = buildBlock(tokens, line, currentIndent + 1, inBundle, inFunction, inLoop);
     if (block->getNumStatements() == 0)
         throwSyntaxError(elseLine, "Missing body in 'else' statement.");
 
@@ -773,7 +794,7 @@ void AbstractSyntaxTree::addElseStatement(int index, std::unique_ptr<BlockNode> 
     branchBlock->addBranch(std::move(elseStmt));
 }
 
-std::unique_ptr<WhileNode> AbstractSyntaxTree::getWhileStatement(int index, const std::vector<std::vector<Token>> &tokens, int &line, int currentIndent, bool inFunction, bool inLoop)
+std::unique_ptr<WhileNode> AbstractSyntaxTree::getWhileStatement(int index, const std::vector<std::vector<Token>> &tokens, int &line, int currentIndent, bool inBundle, bool inFunction, bool inLoop)
 {
     if (getNthToken(tokens[line], 1).getToken() != "WHILE")
         throwSyntaxError(tokens[line][0].getLineNumber(), "Unexpected 'while' statement found.");
@@ -783,10 +804,10 @@ std::unique_ptr<WhileNode> AbstractSyntaxTree::getWhileStatement(int index, cons
 
     if (getNthToken(tokens[line - 1], -1).getToken() != "COLON")
         throwSyntaxError(line, "Expected ':' at the end of 'while' loop.");
-    std::unique_ptr<Node> condition = buildIdentifier(tokens[line - 1], index + 1, tokens[line - 1].size() - 3);
+    std::unique_ptr<Node> condition = buildIdentifier(tokens[line - 1], index + 1, tokens[line - 1].size() - 3, inBundle);
     condition->setLine(line - 1);
 
-    std::unique_ptr<BlockNode> block = buildBlock(tokens, line, currentIndent + 1, inFunction, true);
+    std::unique_ptr<BlockNode> block = buildBlock(tokens, line, currentIndent + 1, inBundle, inFunction, true);
     if (block->getNumStatements() == 0)
         throwSyntaxError(whileLine, "Missing body in 'while' loop.");
 
@@ -795,7 +816,7 @@ std::unique_ptr<WhileNode> AbstractSyntaxTree::getWhileStatement(int index, cons
     return whileStmt;
 }
 
-std::unique_ptr<AssignNode> AbstractSyntaxTree::getAssignStatement(int index, const std::vector<std::vector<Token>> &tokens, int &line, int tabs)
+std::unique_ptr<AssignNode> AbstractSyntaxTree::getAssignStatement(int index, const std::vector<std::vector<Token>> &tokens, int &line, int tabs, bool inBundle)
 {
     if (getNumValidTokens(tokens[line]) > 2 && index > 0)
     {
@@ -816,29 +837,29 @@ std::unique_ptr<AssignNode> AbstractSyntaxTree::getAssignStatement(int index, co
         if (type != "" && !isDataType(typeName) && typeName != "INFER" && typeName != "IDENTIFIER")
             throwSyntaxError(tokens[line][0].getLineNumber(), "Unexpected type used for variable '" + tokens[line][index - 1].getValue() + "'.");
 
-        std::unique_ptr<Node> value = buildIdentifier(tokens[line], index + 1, tokens[line].size() - 2);
+        std::unique_ptr<Node> value = buildIdentifier(tokens[line], index + 1, tokens[line].size() - 2, inBundle);
         std::unique_ptr<AssignNode> assignStmt(new AssignNode(tokens[line][index - 1].getValue(), splitLine(tokens[line], tabs, index - 2), value, line + 1));
 
         return assignStmt;
     }
     else
     {
-        std::unique_ptr<Node> identifier = buildIdentifier(tokens[line], tabs, index - 1);
+        std::unique_ptr<Node> identifier = buildIdentifier(tokens[line], tabs, index - 1, inBundle);
 
         if (!dynamic_cast<IdentifierNode *>(identifier.get()))
-            throwSyntaxError(tokens[line][0].getLineNumber(), "ERROR!");
+            throwSyntaxError(tokens[line][0].getLineNumber(), "Identifier not found before assignment operator.");
 
         IdentifierNode *rawIdent = static_cast<IdentifierNode *>(identifier.release());
         std::unique_ptr<IdentifierNode> identifierPtr(rawIdent);
 
-        std::unique_ptr<Node> value = buildIdentifier(tokens[line], index + 1, tokens[line].size() - 2);
+        std::unique_ptr<Node> value = buildIdentifier(tokens[line], index + 1, tokens[line].size() - 2, inBundle);
         std::unique_ptr<AssignNode> assignStmt(new AssignNode(identifierPtr, value, line + 1));
 
         return assignStmt;
     }
 }
 
-std::unique_ptr<AssignNode> AbstractSyntaxTree::getOperatorAssignStatement(int index, const std::vector<std::vector<Token>> &tokens, int &line, int tabs)
+std::unique_ptr<AssignNode> AbstractSyntaxTree::getOperatorAssignStatement(int index, const std::vector<std::vector<Token>> &tokens, int &line, int tabs, bool inBundle)
 {
     if (getNumValidTokens(tokens[line]) > 2 && index > 0)
     {
@@ -873,7 +894,7 @@ std::unique_ptr<AssignNode> AbstractSyntaxTree::getOperatorAssignStatement(int i
     for (int i = index + 1; i < tokens[line].size() - 1; i++)
         l.push_back(tokens[line][i]);
 
-    std::unique_ptr<Node> value = buildIdentifier(l, 0, l.size() - 1);
+    std::unique_ptr<Node> value = buildIdentifier(l, 0, l.size() - 1, inBundle);
     std::unique_ptr<AssignNode> assignStmt(new AssignNode(tokens[line][index - 1].getValue(), "", value, line + 1));
 
     return assignStmt;
@@ -917,7 +938,7 @@ std::vector<std::unique_ptr<Node>> AbstractSyntaxTree::buildBundle(const std::st
                 parameters.push_back(std::move(parameter));
             }
 
-            std::unique_ptr<BlockNode> funcBody = buildBlock(tokens, line, 2, true);
+            std::unique_ptr<BlockNode> funcBody = buildBlock(tokens, line, 2, true, true);
             if (funcBody->getNumStatements() == 0)
             {
                 if (funcName == name && returnType != "" && returnType != name)
@@ -986,7 +1007,7 @@ std::vector<std::unique_ptr<Node>> AbstractSyntaxTree::buildBundle(const std::st
     return body;
 }
 
-std::unique_ptr<BlockNode> AbstractSyntaxTree::buildBlock(const std::vector<std::vector<Token>> &tokens, int &startLine, int expectedIndent, bool inFunction, bool inLoop)
+std::unique_ptr<BlockNode> AbstractSyntaxTree::buildBlock(const std::vector<std::vector<Token>> &tokens, int &startLine, int expectedIndent, bool inBundle, bool inFunction, bool inLoop)
 {
     std::unique_ptr<BlockNode> blockNode = std::make_unique<BlockNode>(startLine + 1);
     int tabs = getNumTabs(tokens[startLine]);
@@ -1034,35 +1055,35 @@ std::unique_ptr<BlockNode> AbstractSyntaxTree::buildBlock(const std::vector<std:
 
         if (ifIndex != -1)
         {
-            blockNode->addStatement(getIfStatement(ifIndex, tokens, line, currentIndent, inFunction, inLoop));
+            blockNode->addStatement(getIfStatement(ifIndex, tokens, line, currentIndent, inBundle, inFunction, inLoop));
             startLine = line;
             line--;
         }
         else if (elseIfIndex != -1)
         {
-            addElseIfStatement(elseIfIndex, blockNode, tokens, line, currentIndent, inFunction, inLoop);
+            addElseIfStatement(elseIfIndex, blockNode, tokens, line, currentIndent, inBundle, inFunction, inLoop);
             startLine = line;
             line--;
         }
         else if (elseIndex != -1)
         {
-            addElseStatement(elseIndex, blockNode, tokens, line, currentIndent, inFunction, inLoop);
+            addElseStatement(elseIndex, blockNode, tokens, line, currentIndent, inBundle, inFunction, inLoop);
             startLine = line;
             line--;
         }
         else if (whileIndex != -1)
         {
-            blockNode->addStatement(getWhileStatement(whileIndex, tokens, line, currentIndent, inFunction, inLoop));
+            blockNode->addStatement(getWhileStatement(whileIndex, tokens, line, currentIndent, inBundle, inFunction, inLoop));
             line--;
             startLine = line;
         }
         else if (assignIndex != -1)
         {
-            blockNode->addStatement(getAssignStatement(assignIndex, tokens, line, tabs));
+            blockNode->addStatement(getAssignStatement(assignIndex, tokens, line, tabs, inBundle));
         }
         else if (operatorAssignIndex != -1)
         {
-            blockNode->addStatement(getOperatorAssignStatement(operatorAssignIndex, tokens, line, tabs));
+            blockNode->addStatement(getOperatorAssignStatement(operatorAssignIndex, tokens, line, tabs, inBundle));
         }
         else if (returnIndex != -1)
         {
@@ -1076,10 +1097,10 @@ std::unique_ptr<BlockNode> AbstractSyntaxTree::buildBlock(const std::vector<std:
             else
             {
                 std::unique_ptr<Node> identifier;
-                if (tokens[line].size() - 2 - (returnIndex + 1) == 0 && tokens[line][returnIndex + 1].getToken() == "SELF")
-                    identifier = std::make_unique<IdentifierNode>(IdentifierNode("SELF", "", line + 1));
+                if (getNumValidTokens(tokens[line]) == 2 && tokens[line][returnIndex + 1].getValue() == "self")
+                    identifier = std::make_unique<IdentifierNode>(IdentifierNode("self", "", line + 1));
                 else
-                    identifier = buildIdentifier(tokens[line], returnIndex + 1, tokens[line].size() - 2);
+                    identifier = buildIdentifier(tokens[line], returnIndex + 1, tokens[line].size() - 2, inBundle);
 
                 std::unique_ptr<ReturnStmtNode> returnStmt(new ReturnStmtNode(line + 1, std::move(identifier)));
                 blockNode->addStatement(std::move(returnStmt));
@@ -1111,7 +1132,7 @@ std::unique_ptr<BlockNode> AbstractSyntaxTree::buildBlock(const std::vector<std:
         }
         else
         {
-            blockNode->addStatement(buildIdentifier(tokens[line], tabs, tokens[line].size() - 2));
+            blockNode->addStatement(buildIdentifier(tokens[line], tabs, tokens[line].size() - 2, inBundle));
 
             if (!dynamic_cast<CallExprNode *>(blockNode->getStatements()[blockNode->getNumStatements() - 1].get()))
                 throwSyntaxError(line + 1, "Line couldn't be parsed.");
@@ -1162,7 +1183,7 @@ void AbstractSyntaxTree::addFunction(const std::vector<std::vector<Token>> &toke
         parameters.push_back(std::move(parameter));
     }
 
-    std::unique_ptr<BlockNode> body = buildBlock(tokens, line, 1, true);
+    std::unique_ptr<BlockNode> body = buildBlock(tokens, line, 1, false, true);
     if (body->getNumStatements() == 0)
     {
         if (tokens[body->getLine() - 2][tokens[body->getLine() - 2].size() - 2].getToken() == "COLON")

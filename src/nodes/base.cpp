@@ -289,7 +289,7 @@ std::string Node::inferType(SemanticsInfo &semanticsInfo)
 void Node::loadVariables(std::string &ir, std::string &newType, std::vector<std::string> &loadedVars, LLVMInfo &llvmInfo, bool global, std::string prefix)
 {
 }
-void Node::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void Node::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix)
 {
 }
 void Node::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix)
@@ -517,7 +517,7 @@ std::string LiteralNode<T>::inferType(SemanticsInfo &semanticsInfo)
 }
 
 template <typename T>
-void LiteralNode<T>::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void LiteralNode<T>::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix)
 {
     std::string localOrGlobal;
     std::string name = assignmentName;
@@ -532,7 +532,7 @@ void LiteralNode<T>::storeValue(std::string &ir, std::string &newType, const std
         {
             for (int j = tempVarMap[i].size() - 1; j >= 0; j--)
             {
-                if (tempVarMap[i][j].size() == 2 && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "ptr")
+                if (tempVarMap[i][j].size() == 2 && ((tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "ptr")) || (bundleName == "self" && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "bundleptr"))
                 {
                     globalVar = false;
                     localOrGlobal = "%";
@@ -667,6 +667,10 @@ void IdentifierNode::setType(std::string type)
 {
     this->type = type;
 }
+std::string IdentifierNode::getBundle()
+{
+    return bundle;
+}
 void IdentifierNode::setBundle(std::string bundle)
 {
     this->bundle = bundle;
@@ -690,10 +694,16 @@ void IdentifierNode::print(int depth) const
     if (imported)
     {
         std::cout << depthTabs << "Imported IdentifierNode: " << getDataTypeStr(type) << " " << name << std::endl;
+        if (bundle.size() > 0)
+            std::cout << depthTabs << "\tFrom Bundle: " + bundle << std::endl;
         std::cout << depthTabs << "\tFrom Module: " + modName << std::endl;
     }
     else
+    {
         std::cout << depthTabs << "IdentifierNode: " << getDataTypeStr(type) << " " << name << std::endl;
+        if (bundle.size() > 0)
+            std::cout << depthTabs << "\tFrom Bundle: " + bundle << std::endl;
+    }
 }
 bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type)
 {
@@ -807,7 +817,7 @@ void IdentifierNode::loadVariables(std::string &ir, std::string &newType, std::v
             if (!inScope)
                 continue;
 
-            if (tempVarMap[i][j].size() == 2 && tempVarMap[i][j][0] == name && tempVarMap[i][j][1] == "ptr")
+            if (tempVarMap[i][j].size() == 2 && ((tempVarMap[i][j][0] == name && tempVarMap[i][j][1] == "ptr") || (bundle == "self" && tempVarMap[i][j][0] == name && tempVarMap[i][j][1] == "bundleptr")))
             {
                 globalVar = false;
                 ir += "%" + tempVarName + " = load " + mapTypeIR(type) + ", ptr %" + std::to_string(j + 1) + ", align " + mapNumBytesIR(type) + "\n";
@@ -836,7 +846,7 @@ void IdentifierNode::loadVariables(std::string &ir, std::string &newType, std::v
 
     loadedVars.push_back(name);
 }
-void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix)
 {
     std::string tempVarName = std::to_string(llvmInfo.getCurrentTempVar());
     std::string llvmType = (type != newType) ? newType : type;
@@ -856,6 +866,7 @@ void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std
     bool globalVar = true;
     int outOfScope = 0;
     auto tempVarMap = llvmInfo.getTempVars();
+
     for (int i = tempVarMap.size() - 1; i >= 0; i--)
     {
         for (int j = tempVarMap[i].size() - 1; j >= 0; j--)
@@ -864,7 +875,7 @@ void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std
             if (!inScope)
                 continue;
 
-            if (tempVarMap[i][j].size() == 2 && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "ptr")
+            if (tempVarMap[i][j].size() == 2 && ((tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "ptr") || (bundleName == "self" && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "bundleptr")))
             {
                 globalVar = false;
                 ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr %" + std::to_string(j + 1) + ", align " + mapNumBytesIR(llvmType) + "\n";
