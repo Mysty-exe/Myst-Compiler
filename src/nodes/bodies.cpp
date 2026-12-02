@@ -509,7 +509,10 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string contai
 
         auto funcSymbol = std::make_unique<FuncSymbol>(func->getLine(), true, func->getName(), func->getReturnType(), true, parameters);
         funcSymbols.push_back(std::move(funcSymbol));
+    }
 
+    for (FuncNode *func : functions)
+    {
         auto bundle = std::make_unique<BundleSymbol>(line, name, varSymbols, funcSymbols);
         semanticsInfo.addSymbol(semanticsInfo.getVisibleScope()[0], std::move(bundle));
 
@@ -572,7 +575,7 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
     {
         funcName = prefix + func->getName();
 
-        ir += "define " + (isDataType(func->getReturnType()) ? mapTypeIR(func->getReturnType()) : "void") + " @" + funcName;
+        ir += "define " + (isDataType(func->getReturnType()) ? mapTypeIR(func->getReturnType()) : "void") + " @" + funcName + "." + name;
         for (int i = 0; i < func->getParameters().size(); i++)
             if (func->getParameters()[i]->isReference())
                 ir += (i == func->getParameters().size() - 1) ? (".BORROW." + func->getParameters()[i]->getType()) : (".BORROW." + func->getParameters()[i]->getType() + ".");

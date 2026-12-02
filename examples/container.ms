@@ -7,7 +7,7 @@ bundle Player:
     int age
 
     Player(int a):
-        age = 34
+        int sum = self.getX()
         return self
 
     getX() -> int:

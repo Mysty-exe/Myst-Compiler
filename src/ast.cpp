@@ -700,6 +700,7 @@ std::unique_ptr<Node> AbstractSyntaxTree::buildIdentifier(const std::vector<Toke
                     if (identifier->getName() == "self")
                         throwSyntaxError(line[start].getLineNumber(), "'self' can't be used as an identifier name.");
 
+                    std::cout << line[start].getValue() << std::endl;
                     return identifier;
                 }
                 else

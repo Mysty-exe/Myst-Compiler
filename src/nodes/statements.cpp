@@ -186,22 +186,26 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
                 continue;
         }
 
-        if (symbol->getType() == "BUNDLE" && symbol->getName() == name)
+        if (symbol->getType() == "BUNDLE" && ((bundle == "self" && symbol->getName() == containerName) || (symbol->getName() == name)))
         {
-            auto *derivedSymbol = static_cast<BundleSymbol *>(symbol.get());
-            for (std::unique_ptr<FuncSymbol> &func : derivedSymbol->getFunctions())
+            BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
+            for (std::unique_ptr<FuncSymbol> &func : bundleSymbol->getFunctions())
             {
-                auto *derivedFuncSymbol = static_cast<FuncSymbol *>(func.get());
-                if ((type == "" || func->getDataType() == type || canCoerce(func->getDataType(), type)) && arguments.size() == func->getNumParameters())
+                if (func->getType() == "FUNC" && func->getName() == name)
                 {
-                    std::vector<int> next = checkFuncArgs(semanticsInfo, derivedFuncSymbol, containerName);
-                    if (validFunc(next) && (betterFunc(funcArgs, next) || funcArgs.size() == 0))
+                    auto *derivedFuncSymbol = static_cast<FuncSymbol *>(func.get());
+                    if ((type == "" || func->getDataType() == type || canCoerce(func->getDataType(), type)) && arguments.size() == func->getNumParameters())
                     {
-                        funcSymbol = derivedFuncSymbol;
-                        funcArgs = next;
+                        std::vector<int> next = checkFuncArgs(semanticsInfo, derivedFuncSymbol, containerName);
+                        if (validFunc(next) && (betterFunc(funcArgs, next) || funcArgs.size() == 0))
+                        {
+                            funcSymbol = derivedFuncSymbol;
+                            funcArgs = next;
+                        }
                     }
                 }
             }
+            return;
         }
 
         if (symbol->getType() == "FUNC" && symbol->getName() == name)
@@ -222,6 +226,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
                     funcArgs = next;
                 }
             }
+            return;
         }
     }
 }
