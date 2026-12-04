@@ -303,7 +303,7 @@ std::string AbstractSyntaxTree::splitLine(const std::vector<Token> &tokens, int 
     for (int token = startIndex; token <= endIndex; token++)
     {
         if (result.size() > 0)
-            result += " " + tokens[token].getValue();
+            result += ((tokens[token].getToken() == "DOT" || tokens[token - 1].getToken() == "DOT") ? "" : " ") + tokens[token].getValue();
         else
             result += tokens[token].getValue();
     }
@@ -662,7 +662,7 @@ std::unique_ptr<Node> AbstractSyntaxTree::buildIdentifier(const std::vector<Toke
         {
             if (line[start + 2].getToken() == "IDENTIFIER" && line[start + 3].getToken() != "LPAREN")
             {
-                if (line[start + 3].getToken() == "DOT" && line[start + 4].getToken() == "IDENTIFIER")
+                if (line[start + 3].getToken() == "DOT" && line[start + 4].getToken() == "IDENTIFIER" && line[start + 5].getToken() != "LPAREN")
                 {
                     std::unique_ptr<IdentifierNode> identifier = std::make_unique<IdentifierNode>(line[start + 4].getValue(), line[start].getLineNumber());
                     identifier->setBundle(line[start + 2].getValue());
@@ -690,22 +690,13 @@ std::unique_ptr<Node> AbstractSyntaxTree::buildIdentifier(const std::vector<Toke
         {
             if (line[start].getToken() == "IDENTIFIER" && line[start + 1].getToken() != "LPAREN")
             {
-                if (line[start + 1].getToken() == "DOT" && line[start + 2].getToken() == "IDENTIFIER")
+                if (line[start + 1].getToken() == "DOT" && line[start + 2].getToken() == "IDENTIFIER" && line[start + 3].getToken() != "LPAREN")
                 {
                     std::unique_ptr<IdentifierNode> identifier = std::make_unique<IdentifierNode>(line[start + 2].getValue(), line[start].getLineNumber());
                     identifier->setBundle(line[start].getValue());
 
                     if (!inBundle && line[start].getValue() == "self")
                         throwSyntaxError(line[start].getLineNumber(), "'self' can't be used as an identifier name.");
-                    if (identifier->getName() == "self")
-                        throwSyntaxError(line[start].getLineNumber(), "'self' can't be used as an identifier name.");
-
-                    std::cout << line[start].getValue() << std::endl;
-                    return identifier;
-                }
-                else
-                {
-                    std::unique_ptr<IdentifierNode> identifier = std::make_unique<IdentifierNode>(line[start + 2].getValue(), line[start].getLineNumber());
                     if (identifier->getName() == "self")
                         throwSyntaxError(line[start].getLineNumber(), "'self' can't be used as an identifier name.");
 
@@ -874,12 +865,26 @@ std::unique_ptr<AssignNode> AbstractSyntaxTree::getOperatorAssignStatement(int i
             throwSyntaxError(tokens[line][0].getLineNumber(), "Imported variables are read-only.");
     }
 
-    std::string type = splitLine(tokens[line], tabs, index - 2);
-    if (type != "")
-        throwSyntaxError(tokens[line][0].getLineNumber(), "Can't assign a type for the variable '" + tokens[line][index - 1].getValue() + "'.");
+    std::string type;
 
     std::vector<Token> l;
-    l.push_back(tokens[line][index - 1]);
+    bool currentIdentifier = true;
+    for (int i = index - 1; i >= 0; i--)
+    {
+        if ((currentIdentifier && tokens[line][i].getToken() == "IDENTIFIER") || (!currentIdentifier && tokens[line][i].getToken() == "DOT"))
+        {
+            l.insert(l.begin(), tokens[line][i]);
+            currentIdentifier = !currentIdentifier;
+        }
+        else
+            type = splitLine(tokens[line], tabs, i);
+
+        if (!isValidToken(tokens[line][i]))
+            break;
+    }
+
+    if (type != "")
+        throwSyntaxError(tokens[line][0].getLineNumber(), "Can't assign a type for the variable '" + tokens[line][index - 1].getValue() + "'.");
 
     if (tokens[line][index].getToken() == "PLUSASSIGN")
         l.push_back(Token("+", line + 1, 0));
@@ -891,12 +896,25 @@ std::unique_ptr<AssignNode> AbstractSyntaxTree::getOperatorAssignStatement(int i
         l.push_back(Token("/", line + 1, 0));
     if (tokens[line][index].getToken() == "EXPASSIGN")
         l.push_back(Token("^", line + 1, 0));
+    if (tokens[line][index].getToken() == "MODASSIGN")
+        l.push_back(Token("%", line + 1, 0));
 
     for (int i = index + 1; i < tokens[line].size() - 1; i++)
         l.push_back(tokens[line][i]);
 
+    std::unique_ptr<Node> identifier = buildIdentifier(tokens[line], tabs, index - 1, inBundle);
+
+    if (!dynamic_cast<IdentifierNode *>(identifier.get()))
+        throwSyntaxError(tokens[line][0].getLineNumber(), "Identifier not found before assignment operator.");
+
+    IdentifierNode *rawIdent = static_cast<IdentifierNode *>(identifier.release());
+    std::unique_ptr<IdentifierNode> identifierPtr(rawIdent);
+
+    std::cout << identifierPtr->getName() << std::endl;
+    std::cout << identifierPtr->getBundle() << std::endl;
+
     std::unique_ptr<Node> value = buildIdentifier(l, 0, l.size() - 1, inBundle);
-    std::unique_ptr<AssignNode> assignStmt(new AssignNode(tokens[line][index - 1].getValue(), "", value, line + 1));
+    std::unique_ptr<AssignNode> assignStmt(new AssignNode(identifierPtr, value, line + 1));
 
     return assignStmt;
 }

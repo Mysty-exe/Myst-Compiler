@@ -173,13 +173,13 @@ std::string BinaryExprNode::inferType(SemanticsInfo &semanticsInfo, std::string 
 
     return leftType;
 }
-void BinaryExprNode::traverseBinaryBinary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void BinaryExprNode::traverseBinaryBinary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     BinaryExprNode *leftIdentifier, *rightIdentifier;
     leftIdentifier = static_cast<BinaryExprNode *>(left.get());
     rightIdentifier = static_cast<BinaryExprNode *>(right.get());
 
-    leftIdentifier->traverseBinary(ir, newType, llvmInfo, global, prefix);
+    leftIdentifier->traverseBinary(ir, newType, llvmInfo, global, prefix, containerName);
     std::string l = std::to_string(llvmInfo.getCurrentTempVar());
     if (leftIdentifier->getOperandType() != operandType)
     {
@@ -187,7 +187,7 @@ void BinaryExprNode::traverseBinaryBinary(std::string &ir, std::string &newType,
         l = std::to_string(llvmInfo.getCurrentTempVar());
     }
 
-    rightIdentifier->traverseBinary(ir, newType, llvmInfo, global, prefix);
+    rightIdentifier->traverseBinary(ir, newType, llvmInfo, global, prefix, containerName);
     std::string r = std::to_string(llvmInfo.getCurrentTempVar());
     if (rightIdentifier->getOperandType() != operandType)
     {
@@ -209,10 +209,10 @@ void BinaryExprNode::traverseBinaryBinary(std::string &ir, std::string &newType,
 
     llvmInfo.addTempVar({op, std::to_string(llvmInfo.getPreviousTempVar()), std::to_string(llvmInfo.getCurrentTempVar())});
 }
-void BinaryExprNode::traverseBinaryExpr(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void BinaryExprNode::traverseBinaryExpr(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     auto *leftIdentifier = static_cast<BinaryExprNode *>(left.get());
-    leftIdentifier->traverseBinary(ir, newType, llvmInfo, global, prefix);
+    leftIdentifier->traverseBinary(ir, newType, llvmInfo, global, prefix, containerName);
 
     if (leftIdentifier->getOperandType() != operandType)
     {
@@ -224,7 +224,7 @@ void BinaryExprNode::traverseBinaryExpr(std::string &ir, std::string &newType, L
 
     if (auto *rightIdentifier = dynamic_cast<UnaryExprNode *>(right.get()))
     {
-        rightIdentifier->traverseUnary(ir, newType, llvmInfo, global);
+        rightIdentifier->traverseUnary(ir, newType, llvmInfo, global, prefix, containerName);
         r = "%" + std::to_string(llvmInfo.getCurrentTempVar());
 
         if (rightIdentifier->getOperandType() != operandType)
@@ -235,7 +235,7 @@ void BinaryExprNode::traverseBinaryExpr(std::string &ir, std::string &newType, L
     }
     else if (auto *rightIdentifier = dynamic_cast<CallExprNode *>(right.get()))
     {
-        rightIdentifier->mapToIR(ir, llvmInfo, false);
+        rightIdentifier->mapToIR(ir, llvmInfo, false, prefix, containerName);
 
         if (rightIdentifier->getReturnType() != operandType)
         {
@@ -252,7 +252,7 @@ void BinaryExprNode::traverseBinaryExpr(std::string &ir, std::string &newType, L
     }
     else
     {
-        right->mapToIR(r, llvmInfo);
+        right->mapToIR(r, llvmInfo, false, prefix, containerName);
         coerceLiteral(r, operandType);
     }
 
@@ -270,10 +270,10 @@ void BinaryExprNode::traverseBinaryExpr(std::string &ir, std::string &newType, L
 
     llvmInfo.addTempVar({op, std::to_string(llvmInfo.getCurrentTempVar()), r});
 }
-void BinaryExprNode::traverseExprBinary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void BinaryExprNode::traverseExprBinary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     auto *rightIdentifier = static_cast<BinaryExprNode *>(right.get());
-    rightIdentifier->traverseBinary(ir, newType, llvmInfo, global, prefix);
+    rightIdentifier->traverseBinary(ir, newType, llvmInfo, global, prefix, containerName);
 
     if (rightIdentifier->getOperandType() != operandType)
     {
@@ -284,7 +284,7 @@ void BinaryExprNode::traverseExprBinary(std::string &ir, std::string &newType, L
     std::string l;
     if (auto *leftIdentifier = dynamic_cast<UnaryExprNode *>(left.get()))
     {
-        leftIdentifier->traverseUnary(ir, newType, llvmInfo, global);
+        leftIdentifier->traverseUnary(ir, newType, llvmInfo, global, prefix, containerName);
 
         if (leftIdentifier->getOperandType() != operandType)
             coerceValue(ir, llvmInfo, std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getCurrentTempVar()), leftIdentifier->getOperandType(), operandType, true);
@@ -293,7 +293,7 @@ void BinaryExprNode::traverseExprBinary(std::string &ir, std::string &newType, L
     }
     else if (auto *leftIdentifier = dynamic_cast<CallExprNode *>(left.get()))
     {
-        leftIdentifier->mapToIR(ir, llvmInfo, false);
+        leftIdentifier->mapToIR(ir, llvmInfo, false, prefix, containerName);
 
         if (leftIdentifier->getReturnType() != operandType)
             coerceValue(ir, llvmInfo, std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getCurrentTempVar()), leftIdentifier->getReturnType(), operandType, true);
@@ -308,7 +308,7 @@ void BinaryExprNode::traverseExprBinary(std::string &ir, std::string &newType, L
     }
     else
     {
-        left->mapToIR(l, llvmInfo);
+        left->mapToIR(l, llvmInfo, false, prefix, containerName);
         coerceLiteral(l, operandType);
     }
 
@@ -326,13 +326,13 @@ void BinaryExprNode::traverseExprBinary(std::string &ir, std::string &newType, L
 
     llvmInfo.addTempVar({op, l, r});
 }
-void BinaryExprNode::traverseExrpExpr(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void BinaryExprNode::traverseExrpExpr(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     std::string l, r;
 
     if (auto *leftIdentifier = dynamic_cast<UnaryExprNode *>(left.get()))
     {
-        leftIdentifier->traverseUnary(ir, newType, llvmInfo, global);
+        leftIdentifier->traverseUnary(ir, newType, llvmInfo, global, containerName);
 
         if (leftIdentifier->getOperandType() != operandType)
             coerceValue(ir, llvmInfo, std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getCurrentTempVar()), leftIdentifier->getOperandType(), operandType, true);
@@ -341,7 +341,7 @@ void BinaryExprNode::traverseExrpExpr(std::string &ir, std::string &newType, LLV
     }
     else if (auto *leftIdentifier = dynamic_cast<CallExprNode *>(left.get()))
     {
-        leftIdentifier->mapToIR(ir, llvmInfo, false);
+        leftIdentifier->mapToIR(ir, llvmInfo, false, prefix, containerName);
 
         if (leftIdentifier->getReturnType() != operandType)
             coerceValue(ir, llvmInfo, std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getCurrentTempVar()), leftIdentifier->getReturnType(), operandType, true);
@@ -356,13 +356,13 @@ void BinaryExprNode::traverseExrpExpr(std::string &ir, std::string &newType, LLV
     }
     else
     {
-        left->mapToIR(l, llvmInfo);
+        left->mapToIR(l, llvmInfo, false, prefix, containerName);
         coerceLiteral(l, operandType);
     }
 
     if (auto *rightIdentifier = dynamic_cast<UnaryExprNode *>(right.get()))
     {
-        rightIdentifier->traverseUnary(ir, newType, llvmInfo, global);
+        rightIdentifier->traverseUnary(ir, newType, llvmInfo, global, prefix, containerName);
 
         if (rightIdentifier->getOperandType() != operandType)
             coerceValue(ir, llvmInfo, std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getCurrentTempVar()), rightIdentifier->getOperandType(), operandType, true);
@@ -371,7 +371,7 @@ void BinaryExprNode::traverseExrpExpr(std::string &ir, std::string &newType, LLV
     }
     else if (auto *rightIdentifier = dynamic_cast<CallExprNode *>(right.get()))
     {
-        rightIdentifier->mapToIR(ir, llvmInfo, false);
+        rightIdentifier->mapToIR(ir, llvmInfo, false, prefix, containerName);
 
         if (rightIdentifier->getReturnType() != operandType)
             coerceValue(ir, llvmInfo, std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getCurrentTempVar()), rightIdentifier->getReturnType(), operandType, true);
@@ -387,7 +387,7 @@ void BinaryExprNode::traverseExrpExpr(std::string &ir, std::string &newType, LLV
     }
     else
     {
-        right->mapToIR(r, llvmInfo);
+        right->mapToIR(r, llvmInfo, false, prefix, containerName);
         coerceLiteral(r, operandType);
     }
 
@@ -404,31 +404,31 @@ void BinaryExprNode::traverseExrpExpr(std::string &ir, std::string &newType, LLV
         ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = " + mapOperatorIR(op, operandType) + " " + mapTypeIR(operandType) + " " + l + ", " + r + "\n";
     llvmInfo.addTempVar({op, l, r});
 }
-void BinaryExprNode::traverseBinary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void BinaryExprNode::traverseBinary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     if (dynamic_cast<BinaryExprNode *>(left.get()) != nullptr || dynamic_cast<BinaryExprNode *>(right.get()) != nullptr)
     {
         if (dynamic_cast<BinaryExprNode *>(left.get()) != nullptr && dynamic_cast<BinaryExprNode *>(right.get()) != nullptr)
         {
-            traverseBinaryBinary(ir, newType, llvmInfo, global, prefix);
+            traverseBinaryBinary(ir, newType, llvmInfo, global, prefix, containerName);
         }
         else if (dynamic_cast<BinaryExprNode *>(left.get()) != nullptr)
         {
-            traverseBinaryExpr(ir, newType, llvmInfo, global, prefix);
+            traverseBinaryExpr(ir, newType, llvmInfo, global, prefix, containerName);
         }
         else if (dynamic_cast<BinaryExprNode *>(right.get()) != nullptr)
         {
-            traverseExprBinary(ir, newType, llvmInfo, global, prefix);
+            traverseExprBinary(ir, newType, llvmInfo, global, prefix, containerName);
         }
     }
     else
     {
-        traverseExrpExpr(ir, newType, llvmInfo, global, prefix);
+        traverseExrpExpr(ir, newType, llvmInfo, global, prefix, containerName);
     }
 }
-void BinaryExprNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void BinaryExprNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
-    traverseBinary(ir, newType, llvmInfo, global, prefix);
+    traverseBinary(ir, newType, llvmInfo, global, prefix, containerName);
 
     if (assignmentName == ".return")
     {
@@ -570,12 +570,12 @@ std::string UnaryExprNode::inferType(SemanticsInfo &semanticsInfo, std::string c
         return "BOOLTYPE";
     return rightType;
 }
-void UnaryExprNode::traverseBinaryOrUnary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void UnaryExprNode::traverseBinaryOrUnary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     if (auto *rightIdentifier = dynamic_cast<UnaryExprNode *>(right.get()))
-        rightIdentifier->traverseUnary(ir, newType, llvmInfo, global, prefix);
+        rightIdentifier->traverseUnary(ir, newType, llvmInfo, global, prefix, containerName);
     if (auto *rightIdentifier = dynamic_cast<BinaryExprNode *>(right.get()))
-        rightIdentifier->traverseBinary(ir, newType, llvmInfo, global, prefix);
+        rightIdentifier->traverseBinary(ir, newType, llvmInfo, global, prefix, containerName);
 
     if (op == "-")
     {
@@ -590,10 +590,10 @@ void UnaryExprNode::traverseBinaryOrUnary(std::string &ir, std::string &newType,
     }
     llvmInfo.addTempVar({op, "%" + std::to_string(llvmInfo.getCurrentTempVar())});
 }
-void UnaryExprNode::traverseCallExpr(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void UnaryExprNode::traverseCallExpr(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     auto *rightIdentifier = static_cast<CallExprNode *>(right.get());
-    rightIdentifier->mapToIR(ir, llvmInfo, false);
+    rightIdentifier->mapToIR(ir, llvmInfo, false, prefix, containerName);
 
     if (rightIdentifier->getReturnType() != operandType)
         coerceValue(ir, llvmInfo, std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getCurrentTempVar()), rightIdentifier->getReturnType(), operandType, true);
@@ -611,7 +611,7 @@ void UnaryExprNode::traverseCallExpr(std::string &ir, std::string &newType, LLVM
         ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = xor " + mapTypeIR(operandType) + " " + r + ", true\n";
     llvmInfo.addTempVar({op, r});
 }
-void UnaryExprNode::traverseIdentifier(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void UnaryExprNode::traverseIdentifier(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     auto *rightIdentifier = static_cast<IdentifierNode *>(right.get());
     std::vector<std::string> loadedVars;
@@ -629,10 +629,10 @@ void UnaryExprNode::traverseIdentifier(std::string &ir, std::string &newType, LL
         ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = xor " + mapTypeIR(operandType) + " " + r + ", true\n";
     llvmInfo.addTempVar({op, r});
 }
-void UnaryExprNode::traverseLiteral(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void UnaryExprNode::traverseLiteral(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     std::string r;
-    right->mapToIR(r, llvmInfo);
+    right->mapToIR(r, llvmInfo, false, prefix, containerName);
 
     if (op == "-")
     {
@@ -645,26 +645,26 @@ void UnaryExprNode::traverseLiteral(std::string &ir, std::string &newType, LLVMI
         ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = xor " + mapTypeIR(operandType) + " " + r + ", true\n";
     llvmInfo.addTempVar({op, r});
 }
-void UnaryExprNode::traverseUnary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void UnaryExprNode::traverseUnary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     if (dynamic_cast<BinaryExprNode *>(right.get()) != nullptr || dynamic_cast<UnaryExprNode *>(right.get()) != nullptr)
     {
-        traverseBinaryOrUnary(ir, newType, llvmInfo, global, prefix);
+        traverseBinaryOrUnary(ir, newType, llvmInfo, global, prefix, containerName);
     }
     else if (dynamic_cast<CallExprNode *>(right.get()))
     {
-        traverseCallExpr(ir, newType, llvmInfo, global, prefix);
+        traverseCallExpr(ir, newType, llvmInfo, global, prefix, containerName);
     }
     else if (dynamic_cast<IdentifierNode *>(right.get()))
     {
-        traverseIdentifier(ir, newType, llvmInfo, global, prefix);
+        traverseIdentifier(ir, newType, llvmInfo, global, prefix, containerName);
     }
     else
     {
-        traverseLiteral(ir, newType, llvmInfo, global, prefix);
+        traverseLiteral(ir, newType, llvmInfo, global, prefix, containerName);
     }
 }
-void UnaryExprNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void UnaryExprNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     traverseUnary(ir, newType, llvmInfo, global, prefix);
 

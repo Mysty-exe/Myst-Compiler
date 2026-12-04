@@ -69,7 +69,7 @@ std::string mapTypeIR(const std::string &type)
     if (type == "BOOLTYPE")
         return "i1";
 
-    return type;
+    return "%" + type;
 }
 
 std::string mapNumBytesIR(const std::string &type)
@@ -83,7 +83,7 @@ std::string mapNumBytesIR(const std::string &type)
     if (type == "BOOLTYPE")
         return "1";
 
-    return "0";
+    return "8";
 }
 
 bool canCoerce(std::string origType, std::string newType)
@@ -289,10 +289,10 @@ std::string Node::inferType(SemanticsInfo &semanticsInfo, std::string containerN
 void Node::loadVariables(std::string &ir, std::string &newType, std::vector<std::string> &loadedVars, LLVMInfo &llvmInfo, bool global, std::string prefix)
 {
 }
-void Node::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void Node::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
 }
-void Node::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void Node::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
 }
 
@@ -517,7 +517,7 @@ std::string LiteralNode<T>::inferType(SemanticsInfo &semanticsInfo, std::string 
 }
 
 template <typename T>
-void LiteralNode<T>::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void LiteralNode<T>::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     std::string localOrGlobal;
     std::string name = assignmentName;
@@ -583,7 +583,7 @@ void LiteralNode<T>::storeValue(std::string &ir, std::string &newType, const std
 }
 
 template <typename T>
-void LiteralNode<T>::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void LiteralNode<T>::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     if constexpr (std::is_same_v<T, int>)
         ir += std::to_string(value);
@@ -804,7 +804,7 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string 
                     BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
                     for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
                     {
-                        if (varSymbol->getType() == "VAR" && varSymbol->getName() == containerName)
+                        if (varSymbol->getType() == "VAR" && varSymbol->getName() == name)
                         {
                             this->type = varSymbol->getDataType();
                             return varSymbol->getDataType();
@@ -892,7 +892,7 @@ void IdentifierNode::loadVariables(std::string &ir, std::string &newType, std::v
 
     loadedVars.push_back(name);
 }
-void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     std::string tempVarName = std::to_string(llvmInfo.getCurrentTempVar());
     std::string llvmType = (type != newType) ? newType : type;
@@ -936,7 +936,7 @@ void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std
     if (globalVar)
         ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
 }
-void IdentifierNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix)
+void IdentifierNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
     if (imported)
         prefix = "." + llvmInfo.getImportName(modName) + ".";
