@@ -524,6 +524,15 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string contai
         for (std::unique_ptr<Node> &node : func->getStatements())
             node->checkSemantics(semanticsInfo, name);
 
+        for (Node *returnStmt : func->getReturnStatements())
+        {
+            if (ReturnStmtNode *r = dynamic_cast<ReturnStmtNode *>(returnStmt))
+            {
+                r->setType(func->getReturnType());
+                r->checkSemantics(semanticsInfo, func->getName(), name);
+            }
+        }
+
         semanticsInfo.removeScope();
         semanticsInfo.removeVisibleScope();
     }
@@ -533,14 +542,6 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string contai
 
     for (FuncNode *func : functions)
     {
-        for (Node *returnStmt : func->getReturnStatements())
-        {
-            if (ReturnStmtNode *r = dynamic_cast<ReturnStmtNode *>(returnStmt))
-            {
-                r->setType(func->getReturnType());
-                r->checkSemantics(semanticsInfo, func->getName(), name);
-            }
-        }
     }
 }
 void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)

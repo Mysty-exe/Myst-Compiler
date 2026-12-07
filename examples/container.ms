@@ -10,8 +10,7 @@ bundle Player:
         int sum = self.getX()
         self.age += 34
 
-        Player p = Player(3)
-        return self
+        return Player(4)
 
     getX() -> int:
         return self.age

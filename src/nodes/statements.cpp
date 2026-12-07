@@ -436,12 +436,6 @@ std::string CallExprNode::inferType(SemanticsInfo &semanticsInfo, std::string co
 }
 void CallExprNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundleName, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
-    if (!isDataType(returnType))
-    {
-        // ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(returnType) + ", align " + mapNumBytesIR(returnType) + "\n";
-        // llvmInfo.addTempVar({name, "ptr"});
-    }
-
     mapToIR(ir, llvmInfo, global, prefix, containerName);
 
     if (!isDataType(returnType))
@@ -502,6 +496,12 @@ void CallExprNode::storeValue(std::string &ir, std::string &newType, const std::
 }
 void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
+    if (!isDataType(returnType) && returnType != "void")
+    {
+        ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(returnType) + ", align " + mapNumBytesIR(returnType) + "\n";
+        llvmInfo.addTempVar({name, "ptr"});
+    }
+
     if (imported)
         prefix = "." + llvmInfo.getImportName(modName) + ".";
 
@@ -787,7 +787,7 @@ void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string contai
 }
 void AssignNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
 {
-    if (!global && declared)
+    if (!global && declared && isDataType(identifier->getType()))
     {
         ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(identifier->getType()) + ", align " + mapNumBytesIR(identifier->getType()) + "\n";
         llvmInfo.addTempVar({identifier->getName(), "ptr"});
@@ -896,6 +896,7 @@ void ReturnStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, s
             if (self->getName() == "self")
                 return;
         }
+
         std::string loadTemp = std::to_string(llvmInfo.getNextTempVar());
         ir += "%" + loadTemp + " = alloca " + mapTypeIR(returnType) + ", align " + mapNumBytesIR(returnType) + "\n";
         llvmInfo.addTempVar({".return_" + loadTemp, "ptr"});
