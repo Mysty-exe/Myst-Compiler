@@ -160,7 +160,7 @@ void FuncNode::addSignatureToTable(SemanticsInfo &semanticsInfo, bool includePar
             semanticsInfo.addSymbol(scope, std::make_unique<VarSymbol>(parameter->getLine(), false, parameter->getName(), parameter->getType()));
     }
 }
-void FuncNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
+void FuncNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
@@ -193,7 +193,7 @@ void FuncNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containe
     addSignatureToTable(semanticsInfo);
 
     if (!emptyFunction)
-        body->checkSemantics(semanticsInfo, containerName);
+        body->checkSemantics(semanticsInfo, bundleName);
 
     for (Node *returnStmt : returnStmts)
     {
@@ -204,7 +204,7 @@ void FuncNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containe
     semanticsInfo.removeScope();
     semanticsInfo.removeVisibleScope();
 }
-void FuncNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
+void FuncNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
     std::string callName = name;
     if (name == "main")
@@ -224,7 +224,7 @@ void FuncNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::st
         if (parameters[i]->isReference())
             ir += (i == parameters.size() - 1) ? "ptr %" + std::to_string(i + 1) : "ptr %" + std::to_string(i + 1) + ", ";
         else
-            ir += (i == parameters.size() - 1) ? mapTypeIR(parameters[i]->getType()) + " %" + parameters[i]->getName() : mapTypeIR(parameters[i]->getType()) + " %" + parameters[i]->getName() + ", ";
+            ir += ((!isDataType(parameters[i]->getType())) ? "ptr" : mapTypeIR(parameters[i]->getType())) + " %" + parameters[i]->getName() + ((i == parameters.size() - 1) ? "" : ", ");
     }
 
     ir += ") {\nentry:\n";
@@ -240,8 +240,11 @@ void FuncNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::st
 
     if (!emptyFunction)
     {
+        std::string arg;
         for (std::unique_ptr<Node> &node : body->getStatements())
-            node->mapToIR(ir, llvmInfo, false, prefix, containerName);
+        {
+            node->mapToIR(ir, llvmInfo, false, prefix, bundleName);
+        }
     }
 
     if (returnType == "void")
@@ -317,10 +320,10 @@ void BlockNode::print(int depth) const
     for (int i = 0; i < statements.size(); i++)
         statements[i]->print(depth + 1);
 }
-void BlockNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
+void BlockNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
     for (std::unique_ptr<Node> &statement : statements)
-        statement->checkSemantics(semanticsInfo, containerName);
+        statement->checkSemantics(semanticsInfo, bundleName);
 }
 void BlockNode::mapToGlobalIR(std::string &ir, std::string prefix)
 {
@@ -339,17 +342,22 @@ void BlockNode::mapToGlobalIR(std::string &ir, std::string prefix)
                 ir += "@" + prefix + assignment->getName() + " = global double 0.0, align 8\n";
             else if (assignment->getType() == "BOOLTYPE")
                 ir += "@" + prefix + assignment->getName() + " = global i1 0, align 1\n";
+            else
+                ir += "@" + prefix + assignment->getName() + " = global %" + assignment->getType() + " zeroinitializer, align 8\n";
         }
     }
 
     ir += "\n";
 }
-void BlockNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
+void BlockNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
     ir += "define i32 @" + prefix + "main() {\nentry:\n";
 
+    std::string arg;
     for (std::unique_ptr<Node> &node : statements)
-        node->mapToIR(ir, llvmInfo, true, prefix, containerName);
+    {
+        node->mapToIR(ir, llvmInfo, true, prefix, bundleName);
+    }
 
     ir += "ret i32 0\n";
     ir += "}\n\n";
@@ -361,8 +369,11 @@ void BlockNode::mapImportsToIR(std::string &ir, LLVMInfo &llvmInfo, bool global,
     for (const std::string &import : imports)
         ir += "call i32 @." + import + ".main()\n";
 
+    std::string arg;
     for (std::unique_ptr<Node> &node : statements)
+    {
         node->mapToIR(ir, llvmInfo, true, "");
+    }
 
     ir += "ret i32 0\n";
     ir += "}\n\n";
@@ -433,7 +444,7 @@ int BundleNode::getAlignSize()
 
     return maxSize;
 }
-void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
+void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
@@ -544,7 +555,7 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string contai
     {
     }
 }
-void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
+void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
     std::string funcName = prefix + name;
     ir += "%" + funcName + " = type {\n";
@@ -580,14 +591,14 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
     {
         funcName = prefix + func->getName();
 
-        ir += "define " + (isDataType(func->getReturnType()) ? mapTypeIR(func->getReturnType()) : "void") + " @" + funcName + ((func->getName() == name) ? "" : "." + name);
+        ir += "define " + (isDataType(func->getReturnType()) ? mapTypeIR(func->getReturnType()) : "ptr") + " @" + funcName + ((func->getName() == name) ? "" : "." + name);
         for (int i = 0; i < func->getParameters().size(); i++)
             if (func->getParameters()[i]->isReference())
                 ir += (i == func->getParameters().size() - 1) ? (".BORROW." + func->getParameters()[i]->getType()) : (".BORROW." + func->getParameters()[i]->getType() + ".");
             else
-                ir += (i == func->getParameters().size() - 1) ? ("." + func->getParameters()[i]->getType()) : ("." + func->getParameters()[i]->getType() + ".");
+                ir += (i == func->getParameters().size() - 1) ? ("." + func->getParameters()[i]->getType()) : ("." + func->getParameters()[i]->getType());
 
-        ir += (func->getParameters().size() == 0) ? "(ptr %self" : "(ptr %self, ";
+        ir += (func->getParameters().size() == 0) ? "(ptr %self, ptr %sret" : "(ptr %self, ptr %sret, ";
         for (int i = 0; i < func->getParameters().size(); i++)
         {
             if (func->getParameters()[i]->isReference())
@@ -596,7 +607,15 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
                 llvmInfo.addTempVar({func->getParameters()[i]->getName(), "ptr"});
             }
             else
-                ir += mapTypeIR(func->getParameters()[i]->getType()) + " %" + func->getParameters()[i]->getName() + ((i == func->getParameters().size() - 1) ? "" : ", ");
+            {
+                if (!isDataType(func->getParameters()[i]->getType()))
+                {
+                    ir += "ptr %" + std::to_string(llvmInfo.getNextTempVar()) + ((i == func->getParameters().size() - 1) ? "" : ", ");
+                    llvmInfo.addTempVar({func->getParameters()[i]->getName(), "ptr"});
+                }
+                else
+                    ir += mapTypeIR(func->getParameters()[i]->getType()) + " %" + func->getParameters()[i]->getName() + ((i == func->getParameters().size() - 1) ? "" : ", ");
+            }
         }
         ir += ") {\nentry:\n";
 
@@ -611,7 +630,7 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
 
         for (int i = 0; i < func->getParameters().size(); i++)
         {
-            if (!func->getParameters()[i]->isReference())
+            if (!func->getParameters()[i]->isReference() && isDataType(func->getParameters()[i]->getType()))
             {
                 ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(func->getParameters()[i]->getType()) + ", align " + mapNumBytesIR(func->getParameters()[i]->getType()) + "\n";
                 ir += "store " + mapTypeIR(func->getParameters()[i]->getType()) + " %" + func->getParameters()[i]->getName() + ", ptr %" + std::to_string(llvmInfo.getNextTempVar()) + ", align " + mapNumBytesIR(func->getParameters()[i]->getType()) + "\n";
@@ -619,10 +638,16 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
             }
         }
 
+        std::string arg;
         for (std::unique_ptr<Node> &node : func->getStatements())
+        {
             node->mapToIR(ir, llvmInfo, false, prefix, name);
+        }
 
-        if (func->getReturnType() == "void" || !(isDataType(func->getReturnType())))
+        if (func->getReturnStatements().size() == 0 && func->getName() == name)
+            ir += "ret ptr %sret    \n";
+
+        if (func->getReturnType() == "void")
             ir += "ret void\n}\n\n";
         else
             ir += "}\n\n";
@@ -671,15 +696,15 @@ void IfStmtNode::setCurrentWhile(int currentStmt)
             branchBlock->setCurrentWhile(currentStmt);
     }
 }
-void IfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
+void IfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
-    if (!condition->checkType(semanticsInfo, "BOOLTYPE", containerName))
+    if (!condition->checkType(semanticsInfo, "BOOLTYPE", bundleName))
         throwSemanticError(line, "If Statement condition doesn't evaluate to a boolean.");
 
     semanticsInfo.addVisibleScope();
 
     for (std::unique_ptr<Node> &stmtNode : body->getStatements())
-        stmtNode->checkSemantics(semanticsInfo, containerName);
+        stmtNode->checkSemantics(semanticsInfo, bundleName);
 
     semanticsInfo.removeScope();
     semanticsInfo.removeVisibleScope();
@@ -688,7 +713,7 @@ bool IfStmtNode::endsWithBranchStmt()
 {
     return (dynamic_cast<ReturnStmtNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<StopNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<SkipNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr);
 }
-void IfStmtNode::mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
+void IfStmtNode::mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
     std::string currentCount = std::to_string(BranchBlockNode::getNumberIf());
     std::vector<std::string> loadedVars;
@@ -698,14 +723,17 @@ void IfStmtNode::mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool global, 
 
     std::string newType = "BOOLTYPE";
     condition->loadVariables(ir, newType, loadedVars, llvmInfo, global, prefix);
-    condition->storeValue(ir, newType, ".ifcondition_" + loadTemp, "", llvmInfo, false, prefix, containerName);
+    condition->storeValue(ir, newType, ".ifcondition_" + loadTemp, "", llvmInfo, false, prefix, bundleName);
     ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load i1" + ", ptr %" + loadTemp + ", align 1" + "\n";
     llvmInfo.addTempVar({".ifnode_" + loadTemp, "ptr"});
 }
-void IfStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
+void IfStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
+    std::string arg;
     for (std::unique_ptr<Node> &stmt : body->getStatements())
-        stmt->mapToIR(ir, llvmInfo, global, prefix, containerName);
+    {
+        stmt->mapToIR(ir, llvmInfo, global, prefix, bundleName);
+    }
 
     llvmInfo.addTempVar({".endScope", "ptr"});
 }
@@ -772,7 +800,7 @@ bool ElseIfStmtNode::endsWithBranchStmt()
 {
     return (dynamic_cast<ReturnStmtNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<StopNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<SkipNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr);
 }
-void ElseIfStmtNode::mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
+void ElseIfStmtNode::mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
     std::string currentCount = std::to_string(BranchBlockNode::getNumberIf());
     std::vector<std::string> loadedVars;
@@ -782,23 +810,26 @@ void ElseIfStmtNode::mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool glob
 
     std::string newType = "BOOLTYPE";
     condition->loadVariables(ir, newType, loadedVars, llvmInfo, global, prefix);
-    condition->storeValue(ir, newType, ".elseifcondition_" + loadTemp, "", llvmInfo, false, prefix, containerName);
+    condition->storeValue(ir, newType, ".elseifcondition_" + loadTemp, "", llvmInfo, false, prefix, bundleName);
     ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load i1" + ", ptr %" + loadTemp + ", align 1" + "\n";
     llvmInfo.addTempVar({".elseifnode_" + loadTemp, "ptr"});
 }
-void ElseIfStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
+void ElseIfStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
+    std::string arg;
     for (std::unique_ptr<Node> &stmt : body->getStatements())
-        stmt->mapToIR(ir, llvmInfo, global, prefix, containerName);
+    {
+        stmt->mapToIR(ir, llvmInfo, global, prefix, bundleName);
+    }
 }
-void ElseIfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
+void ElseIfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
-    if (!condition->checkType(semanticsInfo, "BOOLTYPE", containerName))
+    if (!condition->checkType(semanticsInfo, "BOOLTYPE", bundleName))
         throwSemanticError(line, "Else If Statement condition doesn't evaluate to a boolean.");
 
     semanticsInfo.addVisibleScope();
     for (std::unique_ptr<Node> &stmtNode : body->getStatements())
-        stmtNode->checkSemantics(semanticsInfo, containerName);
+        stmtNode->checkSemantics(semanticsInfo, bundleName);
 
     semanticsInfo.removeScope();
     semanticsInfo.removeVisibleScope();
@@ -863,22 +894,25 @@ bool ElseStmtNode::endsWithBranchStmt()
 {
     return (dynamic_cast<ReturnStmtNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<StopNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<SkipNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr);
 }
-void ElseStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
+void ElseStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
     semanticsInfo.addVisibleScope();
     for (std::unique_ptr<Node> &stmtNode : body->getStatements())
-        stmtNode->checkSemantics(semanticsInfo, containerName);
+        stmtNode->checkSemantics(semanticsInfo, bundleName);
 
     semanticsInfo.removeScope();
     semanticsInfo.removeVisibleScope();
 }
-void ElseStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
+void ElseStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
     std::string loadTemp = std::to_string(llvmInfo.getNextTempVar());
     llvmInfo.addTempVar({".elsenode_" + loadTemp, "ptr"});
 
+    std::string arg;
     for (std::unique_ptr<Node> &stmt : body->getStatements())
-        stmt->mapToIR(ir, llvmInfo, global, prefix, containerName);
+    {
+        stmt->mapToIR(ir, llvmInfo, global, prefix, bundleName);
+    }
 }
 void ElseStmtNode::findReturnStmts(std::vector<Node *> &stmts)
 {
@@ -945,12 +979,12 @@ void BranchBlockNode::setCurrentWhile(int currentWhile)
         }
     }
 }
-void BranchBlockNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
+void BranchBlockNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
     for (std::unique_ptr<Node> &node : branches->getStatements())
-        node->checkSemantics(semanticsInfo, containerName);
+        node->checkSemantics(semanticsInfo, bundleName);
 }
-void BranchBlockNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
+void BranchBlockNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
     BranchBlockNode::numIfStmt++;
     int numElseIfStmt = 1;
@@ -962,7 +996,7 @@ void BranchBlockNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, 
         if (dynamic_cast<IfStmtNode *>(branches->getStatements()[i].get()) != nullptr)
         {
             auto *ifStmt = static_cast<IfStmtNode *>(branches->getStatements()[i].get());
-            ifStmt->mapCondition(ir, llvmInfo, global, prefix, containerName);
+            ifStmt->mapCondition(ir, llvmInfo, global, prefix, bundleName);
 
             if (branches->getNumStatements() == 1)
                 ir += "br i1 %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", label %if_true_" + currentIf + ", label %if_end_" + currentIf + "\n";
@@ -972,7 +1006,7 @@ void BranchBlockNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, 
                 ir += "br i1 %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", label %if_true_" + currentIf + ", label %if_next_" + currentIf + "_" + currentElseIf + "\n";
 
             ir += "if_true_" + currentIf + ":\n";
-            ifStmt->mapToIR(ir, llvmInfo, global, prefix, containerName);
+            ifStmt->mapToIR(ir, llvmInfo, global, prefix, bundleName);
 
             if (!ifStmt->endsWithBranchStmt())
                 ir += "br label %if_end_" + currentIf + "\n";
@@ -992,7 +1026,7 @@ void BranchBlockNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, 
                 ir += "br i1 %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", label %elseif_true_" + currentIf + "_" + currentElseIf + ", label %if_next_" + currentIf + "_" + nextElseIf + "\n";
 
             ir += "elseif_true_" + currentIf + "_" + currentElseIf + ":\n";
-            elseifStmt->mapToIR(ir, llvmInfo, false, prefix, containerName);
+            elseifStmt->mapToIR(ir, llvmInfo, false, prefix, bundleName);
             if (!elseifStmt->endsWithBranchStmt())
                 ir += "br label %if_end_" + currentIf + "\n";
 
@@ -1005,7 +1039,7 @@ void BranchBlockNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, 
         {
             auto *elseStmt = static_cast<ElseStmtNode *>(branches->getStatements()[i].get());
             ir += "else_" + currentIf + ":\n";
-            elseStmt->mapToIR(ir, llvmInfo, false, prefix, containerName);
+            elseStmt->mapToIR(ir, llvmInfo, false, prefix, bundleName);
             if (!elseStmt->endsWithBranchStmt())
                 ir += "br label %if_end_" + currentIf + "\n";
         }
@@ -1072,19 +1106,19 @@ bool WhileNode::endsWithBranchStmt()
 {
     return (dynamic_cast<ReturnStmtNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<StopNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<SkipNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr);
 }
-void WhileNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string containerName)
+void WhileNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
-    if (!condition->checkType(semanticsInfo, "BOOLTYPE", containerName))
+    if (!condition->checkType(semanticsInfo, "BOOLTYPE", bundleName))
         throwSemanticError(line, "While loop condition doesn't evaluate to a boolean.");
 
     semanticsInfo.addVisibleScope();
     for (std::unique_ptr<Node> &stmtNode : body->getStatements())
-        stmtNode->checkSemantics(semanticsInfo, containerName);
+        stmtNode->checkSemantics(semanticsInfo, bundleName);
 
     semanticsInfo.removeScope();
     semanticsInfo.removeVisibleScope();
 }
-void WhileNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string containerName)
+void WhileNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
     numWhileStmt++;
     std::string currentCount = std::to_string(WhileNode::numWhileStmt);
@@ -1098,7 +1132,7 @@ void WhileNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::s
 
     std::string newType = "BOOLTYPE";
     condition->loadVariables(ir, newType, loadedVars, llvmInfo, global, prefix);
-    condition->storeValue(ir, newType, ".whilenode_" + loadTemp, "", llvmInfo, false, prefix, containerName);
+    condition->storeValue(ir, newType, ".whilenode_" + loadTemp, "", llvmInfo, false, prefix, bundleName);
 
     std::string condTemp = std::to_string(llvmInfo.getNextTempVar());
     ir += "%" + condTemp + " = load i1" + ", ptr %" + loadTemp + ", align 1" + "\n";
@@ -1128,8 +1162,11 @@ void WhileNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::s
         }
     }
 
+    std::string arg;
     for (std::unique_ptr<Node> &stmt : body->getStatements())
-        stmt->mapToIR(ir, llvmInfo, global, prefix, containerName);
+    {
+        stmt->mapToIR(ir, llvmInfo, global, prefix, bundleName);
+    }
 
     if (!endsWithBranchStmt())
         ir += "br label %while_cond_" + currentCount + "\n";

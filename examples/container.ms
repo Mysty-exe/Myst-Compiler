@@ -1,18 +1,19 @@
 bundle Vector:
     int x, y
-    Vector()
+    Vector():
+        self.x = 324
+        self.y = 234
 
 bundle Player:
     Vector coords
     int age
 
-    Player(int a):
-        int sum = self.getX()
-        self.age += 34
-
-        return Player(4)
+    Player(Vector coords, int num)
 
     getX() -> int:
         return self.age
 
-Player player = Player(4)
+// func getPlayer() -> Player:
+//     return Player(234)
+
+Player(Vector(), 243)

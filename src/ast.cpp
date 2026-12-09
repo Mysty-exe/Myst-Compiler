@@ -910,9 +910,6 @@ std::unique_ptr<AssignNode> AbstractSyntaxTree::getOperatorAssignStatement(int i
     IdentifierNode *rawIdent = static_cast<IdentifierNode *>(identifier.release());
     std::unique_ptr<IdentifierNode> identifierPtr(rawIdent);
 
-    std::cout << identifierPtr->getName() << std::endl;
-    std::cout << identifierPtr->getBundle() << std::endl;
-
     std::unique_ptr<Node> value = buildIdentifier(l, 0, l.size() - 1, inBundle);
     std::unique_ptr<AssignNode> assignStmt(new AssignNode(identifierPtr, value, line + 1));
 
