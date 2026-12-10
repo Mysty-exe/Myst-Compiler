@@ -216,31 +216,47 @@ void FuncNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::st
         funcName += (parameters[i]->isReference()) ? ".BORROW." + parameters[i]->getType() : "." + parameters[i]->getType();
     }
 
-    ir += "define " + mapTypeIR(returnType) + " @" + funcName + "(";
+    ir += "define " + ((!isDataType(returnType) && returnType != "void") ? "ptr" : mapTypeIR(returnType)) + " @" + funcName + "(";
     llvmInfo.addScope();
+
+    if (returnType != "void" && !isDataType(returnType))
+        ir += (parameters.size() == 0) ? "ptr %self, ptr %sret" : "ptr %self, ptr %sret, ";
 
     for (int i = 0; i < parameters.size(); i++)
     {
         if (parameters[i]->isReference())
             ir += (i == parameters.size() - 1) ? "ptr %" + std::to_string(i + 1) : "ptr %" + std::to_string(i + 1) + ", ";
         else
-            ir += ((!isDataType(parameters[i]->getType())) ? "ptr" : mapTypeIR(parameters[i]->getType())) + " %" + parameters[i]->getName() + ((i == parameters.size() - 1) ? "" : ", ");
+        {
+            if (!isDataType(parameters[i]->getType()))
+            {
+                ir += "ptr %" + std::to_string(llvmInfo.getNextTempVar()) + ((i == parameters.size() - 1) ? "" : ", ");
+                llvmInfo.addTempVar({parameters[i]->getName(), "ptr"});
+            }
+            else
+            {
+                ir += mapTypeIR(parameters[i]->getType()) + " %" + parameters[i]->getName() + ((i == parameters.size() - 1) ? "" : ", ");
+            }
+        }
     }
 
     ir += ") {\nentry:\n";
     for (int i = 0; i < parameters.size(); i++)
     {
+        if (!isDataType(parameters[i]->getType()))
+            continue;
+
         if (!parameters[i]->isReference())
         {
             ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(parameters[i]->getType()) + ", align " + mapNumBytesIR(parameters[i]->getType()) + "\n";
             ir += "store " + mapTypeIR(parameters[i]->getType()) + " %" + parameters[i]->getName() + ", ptr %" + std::to_string(llvmInfo.getNextTempVar()) + ", align " + mapNumBytesIR(parameters[i]->getType()) + "\n";
         }
+
         llvmInfo.addTempVar({parameters[i]->getName(), "ptr"});
     }
 
     if (!emptyFunction)
     {
-        std::string arg;
         for (std::unique_ptr<Node> &node : body->getStatements())
         {
             node->mapToIR(ir, llvmInfo, false, prefix, bundleName);
@@ -353,7 +369,6 @@ void BlockNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::s
 {
     ir += "define i32 @" + prefix + "main() {\nentry:\n";
 
-    std::string arg;
     for (std::unique_ptr<Node> &node : statements)
     {
         node->mapToIR(ir, llvmInfo, true, prefix, bundleName);
@@ -369,7 +384,6 @@ void BlockNode::mapImportsToIR(std::string &ir, LLVMInfo &llvmInfo, bool global,
     for (const std::string &import : imports)
         ir += "call i32 @." + import + ".main()\n";
 
-    std::string arg;
     for (std::unique_ptr<Node> &node : statements)
     {
         node->mapToIR(ir, llvmInfo, true, "");
@@ -443,6 +457,14 @@ int BundleNode::getAlignSize()
     }
 
     return maxSize;
+}
+std::string BundleNode::getName() const
+{
+    return name;
+}
+std::vector<IdentifierNode *> &BundleNode::getVariables()
+{
+    return variables;
 }
 void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
@@ -638,7 +660,6 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
             }
         }
 
-        std::string arg;
         for (std::unique_ptr<Node> &node : func->getStatements())
         {
             node->mapToIR(ir, llvmInfo, false, prefix, name);
@@ -729,7 +750,6 @@ void IfStmtNode::mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool global, 
 }
 void IfStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
-    std::string arg;
     for (std::unique_ptr<Node> &stmt : body->getStatements())
     {
         stmt->mapToIR(ir, llvmInfo, global, prefix, bundleName);
@@ -816,7 +836,6 @@ void ElseIfStmtNode::mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool glob
 }
 void ElseIfStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
-    std::string arg;
     for (std::unique_ptr<Node> &stmt : body->getStatements())
     {
         stmt->mapToIR(ir, llvmInfo, global, prefix, bundleName);
@@ -908,7 +927,6 @@ void ElseStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
     std::string loadTemp = std::to_string(llvmInfo.getNextTempVar());
     llvmInfo.addTempVar({".elsenode_" + loadTemp, "ptr"});
 
-    std::string arg;
     for (std::unique_ptr<Node> &stmt : body->getStatements())
     {
         stmt->mapToIR(ir, llvmInfo, global, prefix, bundleName);
@@ -1162,7 +1180,6 @@ void WhileNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::s
         }
     }
 
-    std::string arg;
     for (std::unique_ptr<Node> &stmt : body->getStatements())
     {
         stmt->mapToIR(ir, llvmInfo, global, prefix, bundleName);

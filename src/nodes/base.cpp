@@ -229,10 +229,12 @@ void coerceValue(std::string &ir, LLVMInfo &llvmInfo, std::string name, std::str
     {
         if (newType == "DECIMALTYPE")
             ir += "%" + newTempName + " = sitofp i32 %" + oldTempName + " to double\n";
-        if (newType == "CHARTYPE" && !isExpression)
+        else if (newType == "CHARTYPE" && !isExpression)
             ir += "%" + newTempName + " = trunc i32 %" + oldTempName + " to i8\n";
-        if (newType == "BOOLTYPE" && !isExpression)
+        else if (newType == "BOOLTYPE" && !isExpression)
             ir += "%" + newTempName + " = icmp ne i32 %" + oldTempName + ", 0\n";
+        else
+            return;
     }
     else if (origType == "DECIMALTYPE" && newType == "INTTYPE")
         ir += "%" + newTempName + " = fptosi double %" + oldTempName + " to i32\n";
@@ -240,6 +242,8 @@ void coerceValue(std::string &ir, LLVMInfo &llvmInfo, std::string name, std::str
         ir += "%" + newTempName + " = zext i8 %" + oldTempName + " to i32\n";
     else if (origType == "BOOLTYPE" && newType == "INTTYPE" && !isExpression)
         ir += "%" + newTempName + " = zext i1 %" + oldTempName + " to i32\n";
+    else
+        return;
 
     llvmInfo.addTempVar({name, origType, newType});
 }
@@ -665,6 +669,10 @@ void IdentifierNode::setBundle(std::string bundle)
 {
     this->bundle = bundle;
 }
+std::string IdentifierNode::getBundleType() const
+{
+    return bundleType;
+}
 std::string IdentifierNode::getModName() const
 {
     return modName;
@@ -737,6 +745,7 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
                                 if (varSymbol->getDataType() == type)
                                     this->type = varSymbol->getDataType();
 
+                                bundleType = bundleName;
                                 return (varSymbol->getDataType() == type);
                             }
                         }
@@ -755,6 +764,7 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
                         {
                             symbol->setUsed(true);
                             bundleName = symbol->getDataType();
+                            bundleType = bundleName;
                             found = true;
                         }
                     }
@@ -925,7 +935,7 @@ void IdentifierNode::loadVariables(std::string &ir, std::string &newType, std::v
         }
         else
         {
-            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %Player, ptr @" + prefix + bundle + ", i32 0, i32 1" + "\n";
+            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %" + bundleType + ", ptr @" + prefix + bundle + ", i32 0, i32 " + std::to_string(llvmInfo.getBundleIndex(prefix + bundle, name)) + "\n";
             llvmInfo.addTempVar({name, "ptr"});
 
             ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load " + mapTypeIR(type) + ", ptr %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", align " + mapNumBytesIR(type) + "\n";
@@ -960,7 +970,7 @@ void IdentifierNode::loadVariables(std::string &ir, std::string &newType, std::v
                 }
                 else
                 {
-                    ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %Vector, ptr %" + std::to_string(j + 1) + ", i32 0, i32 1" + "\n";
+                    ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %" + bundleType + ", ptr %" + std::to_string(j + 1) + ", i32 0, i32 " + std::to_string(llvmInfo.getBundleIndex(prefix + bundle, name)) + "\n";
                     llvmInfo.addTempVar({name, "ptr"});
 
                     ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load " + mapTypeIR(type) + ", ptr %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", align " + mapNumBytesIR(type) + "\n";
@@ -983,9 +993,7 @@ void IdentifierNode::loadVariables(std::string &ir, std::string &newType, std::v
         llvmInfo.addTempVar({name, "val"});
         ir += "%" + tempVarName + " = load " + mapTypeIR(type) + ", ptr @" + prefix + name + ", align " + mapNumBytesIR(type) + "\n";
         if (type != newType)
-        {
             coerceValue(ir, llvmInfo, name, std::to_string(llvmInfo.getNextTempVar()), tempVarName, type, newType);
-        }
     }
 
     loadedVars.push_back(name);

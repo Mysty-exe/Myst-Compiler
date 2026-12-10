@@ -8,12 +8,13 @@ bundle Player:
     Vector coords
     int age
 
-    Player(Vector coords, int num)
+    Player(int num)
 
     getX() -> int:
         return self.age
 
-// func getPlayer() -> Player:
-//     return Player(234)
+func getPlayer(Player p) -> Player:
+    return p
 
-Player(Vector(), 243)
+Player player = Player(324)
+Player p = getPlayer(player)

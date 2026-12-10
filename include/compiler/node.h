@@ -70,6 +70,7 @@ struct LLVMInfo
 {
     std::vector<std::vector<std::vector<std::string>>> tempVarMap;
     std::unordered_map<std::string, std::string> prefixImports;
+    std::unordered_map<std::string, std::vector<std::string>> bundles;
 
     LLVMInfo()
     {
@@ -119,6 +120,22 @@ struct LLVMInfo
     std::string getImportName(std::string key)
     {
         return prefixImports[key];
+    }
+
+    void addBundle(std::string bundleName, std::vector<std::string> bundle)
+    {
+        bundles[bundleName] = bundle;
+    }
+
+    int getBundleIndex(std::string bundleName, std::string variable)
+    {
+        for (int i = 0; i < bundles[bundleName].size(); i++)
+        {
+            if (bundles[bundleName][i] == variable)
+                return i;
+        }
+
+        return 0;
     }
 };
 
@@ -220,7 +237,7 @@ public:
 struct IdentifierNode : Node
 {
 private:
-    std::string name, modName, type, bundle;
+    std::string name, modName, type, bundle, bundleType;
     bool imported;
 
 public:
@@ -233,6 +250,7 @@ public:
     void setType(std::string type);
     std::string getBundle();
     void setBundle(std::string bundle);
+    std::string getBundleType() const;
     std::string getModName() const;
     bool isImported();
     void setImported(std::string modName);
@@ -298,7 +316,7 @@ public:
 struct CallExprNode : Node
 {
 private:
-    std::string name, returnType, modName, bundle, inAssignment;
+    std::string name, returnType, modName, bundle, bundleType, inAssignment;
     std::vector<std::string> argTypes;
     std::vector<std::unique_ptr<Node>> arguments;
     bool imported;
@@ -316,7 +334,9 @@ public:
     std::string getReturnType() const;
     std::string getModName() const;
     void setAssignmentName(std::string inAssignment);
+    std::string getBundle() const;
     void setBundle(std::string bundle);
+    std::string getBundleType() const;
     void setImported(std::string modName);
     virtual void print(int depth = 0) const override;
     virtual void lookForCallExprs(SemanticsInfo &semanticsInfo, std::string bundleName = "") override;
@@ -442,6 +462,8 @@ public:
     ~BundleNode() override;
     virtual void print(int depth = 0) const override;
     int getAlignSize();
+    std::string getName() const;
+    std::vector<IdentifierNode *> &getVariables();
     virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix = "", std::string bundleName = "") override;
 };

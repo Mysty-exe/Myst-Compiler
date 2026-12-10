@@ -198,9 +198,6 @@ void LLVM::mapToIR(std::vector<std::unique_ptr<AbstractSyntaxTree>> &asts, const
         if (ast->isImported())
             prefix = "." + ast->getRoot()->getFileNameWDots() + ".";
 
-        auto *global = static_cast<BlockNode *>(ast->getRoot()->getGlobalCode().get());
-        global->mapToGlobalIR(ir, prefix);
-
         for (int i = 0; i < ast->getImports().size(); i++)
         {
             std::string import = ast->getImports()[i];
@@ -219,10 +216,20 @@ void LLVM::mapToIR(std::vector<std::unique_ptr<AbstractSyntaxTree>> &asts, const
         for (std::unique_ptr<Node> &node : ast->getRoot()->getChildren())
         {
             if (auto *bundle = dynamic_cast<BundleNode *>(node.get()))
+            {
+                std::vector<std::string> bundleVariables;
+                for (IdentifierNode *var : bundle->getVariables())
+                    bundleVariables.push_back(var->getName());
+
+                tempVars.addBundle(bundle->getName(), bundleVariables);
                 bundle->mapToIR(ir, tempVars, false, prefix);
+            }
             else if (auto *function = dynamic_cast<FuncNode *>(node.get()))
                 function->mapToIR(ir, tempVars, false, prefix);
         }
+
+        auto *global = static_cast<BlockNode *>(ast->getRoot()->getGlobalCode().get());
+        global->mapToGlobalIR(ir, prefix);
 
         if (ast->isImported())
             global->mapToIR(ir, tempVars, true, prefix);

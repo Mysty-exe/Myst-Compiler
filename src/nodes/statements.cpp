@@ -24,9 +24,17 @@ std::string CallExprNode::getModName() const
 {
     return modName;
 }
+std::string CallExprNode::getBundle() const
+{
+    return bundle;
+}
 void CallExprNode::setBundle(std::string bundle)
 {
     this->bundle = bundle;
+}
+std::string CallExprNode::getBundleType() const
+{
+    return bundleType;
 }
 void CallExprNode::setAssignmentName(std::string inAssignment)
 {
@@ -186,6 +194,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
     {
         if (bundle == "self")
         {
+            bundleType = bundleName;
             for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
             {
                 if (symbol->getType() == "BUNDLE" && symbol->getName() == bundleName)
@@ -222,6 +231,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
                     if (symbol->getType() == "VAR" && symbol->getName() == bundle)
                     {
                         bundleName = symbol->getDataType();
+                        bundleType = bundleName;
                         found = true;
                     }
                 }
@@ -616,7 +626,7 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
 
     if (bundle != "" && bundle != "self")
     {
-        callName += "." + bundle;
+        callName += "." + bundleType;
     }
 
     std::vector<std::string> args;
@@ -643,8 +653,7 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
             else
             {
                 std::vector<std::string> loadedVars;
-                if (inAssignment == "")
-                    arguments[i]->storeValue(ir, argTypes[i], ".callarg_" + std::to_string(llvmInfo.getNextTempVar()), "", llvmInfo, false, prefix, bundleName);
+                arguments[i]->storeValue(ir, argTypes[i], ".callarg_" + std::to_string(llvmInfo.getNextTempVar()), "", llvmInfo, false, prefix, bundleName);
 
                 args.push_back(arguments[i]->getPtrTempVariable(llvmInfo));
             }
