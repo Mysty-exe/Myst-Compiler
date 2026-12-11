@@ -248,6 +248,33 @@ void coerceValue(std::string &ir, LLVMInfo &llvmInfo, std::string name, std::str
     llvmInfo.addTempVar({name, origType, newType});
 }
 
+std::string getPtrTempVariable(LLVMInfo &llvmInfo, std::string bundle, std::string name, bool global)
+{
+    if (global)
+        return "@" + name;
+
+    bool globalVar = true;
+    int outOfScope = 0;
+    auto tempVarMap = llvmInfo.getTempVars();
+    for (int i = tempVarMap.size() - 1; i >= 0; i--)
+    {
+        for (int j = tempVarMap[i].size() - 1; j >= 0; j--)
+        {
+            bool inScope = checkTempVarInScope(tempVarMap[i][j][0], outOfScope);
+            if (!inScope)
+                continue;
+
+            if (tempVarMap[i][j].size() == 2 && ((tempVarMap[i][j][0] == name && tempVarMap[i][j][1] == "ptr") || (bundle == "self" && tempVarMap[i][j][0] == name && tempVarMap[i][j][1] == "bundleptr")))
+                return "%" + std::to_string(j + 1);
+        }
+
+        if (!globalVar)
+            break;
+    }
+
+    return "@" + name;
+}
+
 Node::Node()
 {
 }
@@ -1003,12 +1030,12 @@ void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std
     std::string tempVarName = std::to_string(llvmInfo.getCurrentTempVar());
     std::string llvmType = (type != newType) ? newType : type;
 
-    if (!isDataType(llvmType))
-        return;
-
     if (global)
     {
-        ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
+        if (!isDataType(type))
+            ir += "call void @" + type + ".copy(ptr " + getPtrTempVariable(llvmInfo, global) + ", ptr @" + assignmentName + ")\n";
+        else
+            ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
         return;
     }
 
@@ -1027,7 +1054,10 @@ void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std
             if (tempVarMap[i][j].size() == 2 && ((tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "ptr") || (bundlePrefix == "self" && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "bundleptr")))
             {
                 globalVar = false;
-                ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr %" + std::to_string(j + 1) + ", align " + mapNumBytesIR(llvmType) + "\n";
+                if (!isDataType(type))
+                    ir += "call void @" + type + ".copy(ptr " + getPtrTempVariable(llvmInfo, global) + ", ptr %" + std::to_string(j + 1) + ")\n";
+                else
+                    ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr %" + std::to_string(j + 1) + ", align " + mapNumBytesIR(llvmType) + "\n";
                 break;
             }
         }
@@ -1037,7 +1067,12 @@ void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std
     }
 
     if (globalVar)
-        ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
+    {
+        if (!isDataType(type))
+            ir += "call void @" + type + ".copy(ptr " + getPtrTempVariable(llvmInfo, global) + ", ptr @" + assignmentName + ")\n";
+        else
+            ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
+    }
 }
 std::string IdentifierNode::getPtrTempVariable(LLVMInfo &llvmInfo, bool global)
 {
@@ -1055,7 +1090,7 @@ std::string IdentifierNode::getPtrTempVariable(LLVMInfo &llvmInfo, bool global)
             if (!inScope)
                 continue;
 
-            if (tempVarMap[i][j].size() == 2 && ((tempVarMap[i][j][0] == name && tempVarMap[i][j][1] == "ptr")))
+            if (tempVarMap[i][j].size() == 2 && ((tempVarMap[i][j][0] == name && tempVarMap[i][j][1] == "ptr") || (bundle == "self" && tempVarMap[i][j][0] == name && tempVarMap[i][j][1] == "bundleptr")))
                 return "%" + std::to_string(j + 1);
         }
 
@@ -1063,10 +1098,7 @@ std::string IdentifierNode::getPtrTempVariable(LLVMInfo &llvmInfo, bool global)
             break;
     }
 
-    if (globalVar)
-        return "@" + name;
-
-    return "";
+    return "@" + name;
 }
 void IdentifierNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {

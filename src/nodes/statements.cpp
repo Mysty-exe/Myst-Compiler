@@ -8,6 +8,7 @@ CallExprNode::CallExprNode(std::string name, std::vector<std::unique_ptr<Node>> 
     imported = false;
     modName = "";
     returnType = "void";
+    callingMethod = false;
 }
 CallExprNode::~CallExprNode()
 {
@@ -44,6 +45,10 @@ void CallExprNode::setImported(std::string modName)
 {
     imported = true;
     this->modName = modName;
+}
+bool CallExprNode::isCallingMethod() const
+{
+    return callingMethod;
 }
 void CallExprNode::print(int depth) const
 {
@@ -192,6 +197,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
 {
     if (bundle.size() > 0)
     {
+        callingMethod = true;
         if (bundle == "self")
         {
             bundleType = bundleName;
@@ -274,6 +280,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
     {
         if (symbol->getType() == "BUNDLE" && symbol->getName() == name)
         {
+            callingMethod = true;
             auto *derivedSymbol = static_cast<BundleSymbol *>(symbol.get());
             for (std::unique_ptr<FuncSymbol> &func : derivedSymbol->getFunctions())
             {
@@ -652,39 +659,49 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
             }
             else
             {
-                std::vector<std::string> loadedVars;
-                arguments[i]->storeValue(ir, argTypes[i], ".callarg_" + std::to_string(llvmInfo.getNextTempVar()), "", llvmInfo, false, prefix, bundleName);
+                std::string callArg = ".callarg_" + std::to_string(llvmInfo.getNextTempVar());
+                std::string loadTemp = std::to_string(llvmInfo.getNextTempVar());
+                ir += "%" + loadTemp + " = alloca " + mapTypeIR(argTypes[i]) + ", align 8" + "\n";
+                llvmInfo.addTempVar({callArg, "ptr"});
 
-                args.push_back(arguments[i]->getPtrTempVariable(llvmInfo));
+                ir += "call void @" + argTypes[i] + ".copy(ptr " + arguments[i]->getPtrTempVariable(llvmInfo, false) + ", ptr %" + loadTemp + ")\n";
+                args.push_back("%" + std::to_string(llvmInfo.getCurrentTempVar()));
             }
         }
         else
         {
-            IdentifierNode *identifier = static_cast<IdentifierNode *>(arguments[i].get());
-            if (global)
-                args.push_back("@" + identifier->getName());
-            else
+            if (isDataType(argTypes[i]))
             {
-                bool globalVar = true;
-                auto tempVarMap = llvmInfo.getTempVars();
-                for (int i = tempVarMap.size() - 1; i >= 0; i--)
+                IdentifierNode *identifier = static_cast<IdentifierNode *>(arguments[i].get());
+                if (global)
+                    args.push_back("@" + identifier->getName());
+                else
                 {
-                    for (int j = tempVarMap[i].size() - 1; j >= 0; j--)
+                    bool globalVar = true;
+                    auto tempVarMap = llvmInfo.getTempVars();
+                    for (int i = tempVarMap.size() - 1; i >= 0; i--)
                     {
-                        if (tempVarMap[i][j].size() == 2 && tempVarMap[i][j][0] == identifier->getName() && tempVarMap[i][j][1] == "ptr")
+                        for (int j = tempVarMap[i].size() - 1; j >= 0; j--)
                         {
-                            globalVar = false;
-                            args.push_back("%" + std::to_string(j + 1));
-                            break;
+                            if (tempVarMap[i][j].size() == 2 && tempVarMap[i][j][0] == identifier->getName() && tempVarMap[i][j][1] == "ptr")
+                            {
+                                globalVar = false;
+                                args.push_back("%" + std::to_string(j + 1));
+                                break;
+                            }
                         }
+
+                        if (!globalVar)
+                            break;
                     }
 
-                    if (!globalVar)
-                        break;
+                    if (globalVar)
+                        args.push_back("@" + identifier->getName());
                 }
-
-                if (globalVar)
-                    args.push_back("@" + identifier->getName());
+            }
+            else
+            {
+                args.push_back(arguments[i]->getPtrTempVariable(llvmInfo, false));
             }
         }
     }
@@ -721,13 +738,13 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
         else
             ir += "call " + ((isDataType(returnType)) ? mapTypeIR(returnType) : "void") + " @" + callName + "(";
 
-        if (bundle == "self")
-            ir += (args.size() > 0 || copy.size() > 0) ? "ptr %self, " : "ptr %self, ";
-        else if (!isDataType(returnType) && returnType != "void")
-            ir += "ptr " + getPtrTempVariable(llvmInfo) + ((args.size() > 0 || copy.size() > 0) ? ", " : "");
-
         if (copy.size() > 0)
-            ir += "ptr " + copy + ((args.size() == 0) ? "" : ", ");
+            ir += "ptr " + copy + ((args.size() > 0 || (bundle == "self" || callingMethod)) ? ", " : "");
+
+        if (bundle == "self")
+            ir += (args.size() > 0) ? "ptr %self, " : "ptr %self, ";
+        else if (callingMethod)
+            ir += "ptr " + getPtrTempVariable(llvmInfo) + ((args.size() > 0) ? ", " : "");
 
         for (int i = 0; i < args.size(); i++)
         {
@@ -1044,16 +1061,15 @@ void ReturnStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, s
         {
             if (self->getName() == "self")
             {
-                ir += "ret ptr %sret\n";
+                ir += "ret void\n";
                 return;
             }
         }
 
         if (!isDataType(returnType))
         {
-            identifier->storeValue(ir, returnType, ".return_" + std::to_string(llvmInfo.getCurrentTempVar()), "", llvmInfo, false, prefix, bundleName);
-            ir += "ret ptr %sret\n";
-            // ir += "ret ptr " + identifier->getPtrTempVariable(llvmInfo, global) + "\n";
+            ir += "call void @" + returnType + ".copy(ptr " + identifier->getPtrTempVariable(llvmInfo, false) + ", ptr %sret)\n";
+            ir += "ret void\n";
         }
         else
         {

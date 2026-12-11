@@ -216,15 +216,15 @@ void FuncNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::st
         funcName += (parameters[i]->isReference()) ? ".BORROW." + parameters[i]->getType() : "." + parameters[i]->getType();
     }
 
-    ir += "define " + ((!isDataType(returnType) && returnType != "void") ? "ptr" : mapTypeIR(returnType)) + " @" + funcName + "(";
+    ir += "define " + ((!isDataType(returnType) && returnType != "void") ? "void" : mapTypeIR(returnType)) + " @" + funcName + "(";
     llvmInfo.addScope();
 
     if (returnType != "void" && !isDataType(returnType))
-        ir += (parameters.size() == 0) ? "ptr %self, ptr %sret" : "ptr %self, ptr %sret, ";
+        ir += (parameters.size() == 0) ? "ptr %sret, ptr %self" : "ptr %sret, ptr %self, ";
 
     for (int i = 0; i < parameters.size(); i++)
     {
-        if (parameters[i]->isReference())
+        if (parameters[i]->isReference() && isDataType(parameters[i]->getType()))
             ir += (i == parameters.size() - 1) ? "ptr %" + std::to_string(i + 1) : "ptr %" + std::to_string(i + 1) + ", ";
         else
         {
@@ -609,21 +609,58 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
     }
     ir += "ret void\n}\n\n";
 
+    ir += "define void @" + funcName + ".copy(ptr %orig, ptr %copy) {\n";
+    for (int i = 0; i < variables.size(); i++)
+    {
+        ir += "%" + variables[i]->getName() + "_ptr = getelementptr inbounds %" + funcName + ", ptr %orig, i32 0, i32 " + std::to_string(i) + "\n";
+        ir += "%" + variables[i]->getName() + "_ptr_copy = getelementptr inbounds %" + funcName + ", ptr %copy, i32 0, i32 " + std::to_string(i) + "\n";
+
+        if (variables[i]->getType() == "INTTYPE")
+        {
+            ir += "%" + variables[i]->getName() + "_val = load i32, ptr %" + variables[i]->getName() + "_ptr, align 4\n";
+            ir += "store i32 %" + variables[i]->getName() + "_val, ptr %" + variables[i]->getName() + "_ptr_copy, align 4\n";
+        }
+        else if (variables[i]->getType() == "DECIMALTYPE")
+        {
+            ir += "%" + variables[i]->getName() + "_val = load double, ptr %" + variables[i]->getName() + "_ptr, align 8\n";
+            ir += "store double %" + variables[i]->getName() + "_val, ptr %" + variables[i]->getName() + "_ptr_copy, align 8\n";
+        }
+        else if (variables[i]->getType() == "BOOLTYPE")
+        {
+            ir += "%" + variables[i]->getName() + "_val = load i1, ptr %" + variables[i]->getName() + "_ptr, align 1\n";
+            ir += "store i1 %" + variables[i]->getName() + "_val, ptr %" + variables[i]->getName() + "_ptr_copy, align 1\n";
+        }
+        else if (variables[i]->getType() == "CHARTYPE")
+        {
+            ir += "%" + variables[i]->getName() + "_val = load i8, ptr %" + variables[i]->getName() + "_ptr, align 1\n";
+            ir += "store i8 %" + variables[i]->getName() + "_val, ptr %" + variables[i]->getName() + "_ptr_copy, align 1\n";
+        }
+        else
+        {
+            ir += "call void @" + variables[i]->getType() + ".copy(ptr %" + variables[i]->getName() + "_ptr, ptr %" + variables[i]->getName() + "_ptr_copy)\n";
+        }
+    }
+    ir += "ret void\n}\n\n";
+
     for (FuncNode *func : functions)
     {
         funcName = prefix + func->getName();
 
-        ir += "define " + (isDataType(func->getReturnType()) ? mapTypeIR(func->getReturnType()) : "ptr") + " @" + funcName + ((func->getName() == name) ? "" : "." + name);
+        ir += "define " + (isDataType(func->getReturnType()) ? mapTypeIR(func->getReturnType()) : "void") + " @" + funcName + ((func->getName() == name) ? "" : "." + name);
         for (int i = 0; i < func->getParameters().size(); i++)
             if (func->getParameters()[i]->isReference())
                 ir += (i == func->getParameters().size() - 1) ? (".BORROW." + func->getParameters()[i]->getType()) : (".BORROW." + func->getParameters()[i]->getType() + ".");
             else
                 ir += (i == func->getParameters().size() - 1) ? ("." + func->getParameters()[i]->getType()) : ("." + func->getParameters()[i]->getType());
 
-        ir += (func->getParameters().size() == 0) ? "(ptr %self, ptr %sret" : "(ptr %self, ptr %sret, ";
+        ir += "(";
+        if (!isDataType(func->getReturnType()) && func->getName() != name)
+            ir += "ptr %sret, ";
+        ir += (func->getParameters().size() != 0) ? "ptr %self, " : "ptr %self";
+
         for (int i = 0; i < func->getParameters().size(); i++)
         {
-            if (func->getParameters()[i]->isReference())
+            if (func->getParameters()[i]->isReference() && isDataType(func->getParameters()[i]->getType()))
             {
                 ir += "ptr %" + std::to_string(llvmInfo.getNextTempVar()) + ((i == func->getParameters().size() - 1) ? "" : ", ");
                 llvmInfo.addTempVar({func->getParameters()[i]->getName(), "ptr"});
@@ -666,7 +703,9 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
         }
 
         if (func->getReturnStatements().size() == 0 && func->getName() == name)
-            ir += "ret ptr %sret    \n";
+        {
+            ir += "ret void\n";
+        }
 
         if (func->getReturnType() == "void")
             ir += "ret void\n}\n\n";

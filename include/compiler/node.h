@@ -154,6 +154,7 @@ bool canCoerceLossless(std::string origType, std::string newType);
 bool canCoerceLossy(std::string origType, std::string newType);
 bool checkTempVarInScope(std::string currentTempVar, int &outOfScope);
 void coerceValue(std::string &ir, LLVMInfo &llvmInfo, std::string name, std::string newTempName, std::string oldTempName, std::string origType, std::string newType, bool isExpression = false);
+std::string getPtrTempVariable(LLVMInfo &llvmInfo, std::string name, std::string bundle = "", bool global = false);
 
 struct Node
 {
@@ -319,7 +320,7 @@ private:
     std::string name, returnType, modName, bundle, bundleType, inAssignment;
     std::vector<std::string> argTypes;
     std::vector<std::unique_ptr<Node>> arguments;
-    bool imported;
+    bool imported, callingMethod;
 
     std::vector<int> checkFuncArgs(SemanticsInfo &semanticsInfo, FuncSymbol *&funcSymbol, std::string bundleName);
     void checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsInfo, std::string type, FuncSymbol *&funcSymbol, std::vector<int> &funcArgs, bool &ambiguous, bool importing, std::string bundleName);
@@ -338,6 +339,7 @@ public:
     void setBundle(std::string bundle);
     std::string getBundleType() const;
     void setImported(std::string modName);
+    bool isCallingMethod() const;
     virtual void print(int depth = 0) const override;
     virtual void lookForCallExprs(SemanticsInfo &semanticsInfo, std::string bundleName = "") override;
     virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName) override;
