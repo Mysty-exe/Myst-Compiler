@@ -49,7 +49,7 @@ bool validNumber(const std::string &number)
 // Constants
 const std::vector<std::string> Token::reservedFunctions = {"__main__"};
 const std::vector<std::vector<std::string>> Token::builtInFunctions = {{"print", "infer"}, {"print", "infer", "CHARTYPE"}, {"input"}, {"exit", "INTTYPE"}};
-const std::vector<std::string> Token::keywords = {"bring", "expose", "as", "borrow", "func", "borrow", "infer", "if", "elseif", "while", "stop", "skip", "return", "and", "or", "not"};
+const std::vector<std::string> Token::keywords = {"INTTYPE", "DECIMALTYPE", "CHARTYPE", "BOOLTYPE", "bundle", "void", "bring", "expose", "as", "borrow", "func", "borrow", "infer", "if", "elseif", "while", "stop", "skip", "return", "and", "or", "not"};
 const std::vector<std::string> Token::dataTypes = {"string", "char", "int", "decimal", "bool"};
 const std::vector<std::string> Token::operators = {"+", "-", "*", "/", "%", "^", "<", ">", "!", "==", "!=", "<=", ">=", "->", "&&", "||", "and", "or", "not"};
 const std::vector<std::string> Token::oneCharOperators = {"=", "+", "-", "*", "/", "%", "^", ":", "<", ">", "(", ")", "{", "}", ",", ".", "!"};

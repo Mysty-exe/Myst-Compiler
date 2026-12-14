@@ -667,7 +667,7 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
                 ir += (i == func->getParameters().size() - 1) ? (func->getParameters()[i]->getType()) : (func->getParameters()[i]->getType() + ".");
 
         ir += "(";
-        if (!isDataType(func->getReturnType()) && func->getName() != name)
+        if (!isDataType(func->getReturnType()) && func->getReturnType() != "void" && func->getName() != name)
             ir += "ptr %sret, ";
         ir += (func->getParameters().size() != 0) ? "ptr %self, " : "ptr %self";
 
@@ -697,7 +697,7 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
         for (int i = 0; i < variables.size(); i++)
         {
             ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %" + (prefix + name) + ", ptr %self, i32 0, i32 " + std::to_string(i) + "\n";
-            llvmInfo.addTempVar({variables[i]->getName(), "bundleptr"});
+            llvmInfo.addTempVar({variables[i]->getName(), "selfptr"});
         }
 
         for (int i = 0; i < func->getParameters().size(); i++)
@@ -715,7 +715,7 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
             node->mapToIR(ir, llvmInfo, false, prefix, name);
         }
 
-        if (func->getReturnStatements().size() == 0 && func->getName() == name)
+        if ((func->getReturnStatements().size() == 0 || !dynamic_cast<ReturnStmtNode *>(func->getStatements()[func->getStatements().size() - 1].get())) && func->getName() == name)
         {
             ir += "ret void\n";
         }
@@ -805,9 +805,7 @@ void IfStmtNode::mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool global, 
 void IfStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
     for (std::unique_ptr<Node> &stmt : body->getStatements())
-    {
         stmt->mapToIR(ir, llvmInfo, global, prefix, bundleName);
-    }
 
     llvmInfo.addTempVar({".endScope", "ptr"});
 }

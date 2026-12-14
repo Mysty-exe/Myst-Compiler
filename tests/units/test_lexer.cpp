@@ -108,34 +108,6 @@ TEST_CASE("Lexer correctly handles multi-line blocks, functions, and indentation
     REQUIRE(tokens[1][4].getValue() == "b");
 }
 
-// TEST_CASE("Lexer tokenizes bundles and custom types", "[lexer]")
-// {
-//     std::string source =
-//         "bundle Person:\n"
-//         "    int id\n"
-//         "    int age";
-
-//     lexer.tokenizeFile(source);
-//     auto tokens = lexer.getTokens();
-
-//     // Line 0: bundle Person:
-//     REQUIRE(tokens.size() >= 3);
-//     REQUIRE(tokens[0][0].getToken() == "BUNDLE");
-//     REQUIRE(tokens[0][1].getToken() == "IDENTIFIER");
-//     REQUIRE(tokens[0][1].getValue() == "Person");
-//     REQUIRE(tokens[0][2].getToken() == "COLON");
-
-//     // Line 1: int id
-//     REQUIRE(tokens[1][0].getToken() == "INTTYPE");
-//     REQUIRE(tokens[1][1].getToken() == "IDENTIFIER");
-//     REQUIRE(tokens[1][1].getValue() == "id");
-
-//     // Line 2: int age
-//     REQUIRE(tokens[2][0].getToken() == "INTTYPE");
-//     REQUIRE(tokens[2][1].getToken() == "IDENTIFIER");
-//     REQUIRE(tokens[2][1].getValue() == "age");
-// }
-
 TEST_CASE("Lexer handles reference parameters in function signatures", "[lexer]")
 {
     std::string source =
@@ -392,4 +364,177 @@ TEST_CASE("Lexer handles multi-line top-level execution scripts cleanly", "[lexe
     REQUIRE(tokens[2][2].getToken() == "IDENTIFIER");
     REQUIRE(tokens[2][2].getValue() == "res");
     REQUIRE(tokens[2][3].getToken() == "RPAREN");
+}
+
+TEST_CASE("Lexer tokenizes bundles and custom types", "[lexer]")
+{
+    std::string source =
+        "bundle Person:\n"
+        "    int id\n"
+        "    int age";
+
+    lexer.tokenizeFile(source);
+    auto tokens = lexer.getTokens();
+
+    // Line 0: bundle Person:
+    REQUIRE(tokens.size() >= 3);
+    REQUIRE(tokens[0][0].getToken() == "BUNDLE");
+    REQUIRE(tokens[0][1].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[0][1].getValue() == "Person");
+    REQUIRE(tokens[0][2].getToken() == "COLON");
+
+    // Line 1: int id
+    REQUIRE(tokens[1][0].getToken() == "INDENT");
+    REQUIRE(tokens[1][1].getToken() == "INTTYPE");
+    REQUIRE(tokens[1][2].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[1][2].getValue() == "id");
+
+    // Line 2: int age
+    REQUIRE(tokens[2][0].getToken() == "INDENT");
+    REQUIRE(tokens[2][1].getToken() == "INTTYPE");
+    REQUIRE(tokens[2][2].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[2][2].getValue() == "age");
+}
+
+TEST_CASE("Lexer tokenizes bundle definitions, fields, and constructors", "[lexer]")
+{
+    std::string source =
+        "bundle Person:\n"
+        "    int id, age\n"
+        "    Person(int id, int age):\n"
+        "        self.id = id";
+
+    lexer.tokenizeFile(source);
+    auto tokens = lexer.getTokens();
+
+    REQUIRE(tokens.size() >= 4);
+
+    // Line 0: bundle Person:
+    REQUIRE(tokens[0][0].getToken() == "BUNDLE");
+    REQUIRE(tokens[0][1].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[0][1].getValue() == "Person");
+    REQUIRE(tokens[0][2].getToken() == "COLON");
+
+    // Line 1: int id, age
+    REQUIRE(tokens[1][0].getToken() == "INDENT");
+    REQUIRE(tokens[1][1].getToken() == "INTTYPE");
+    REQUIRE(tokens[1][2].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[1][2].getValue() == "id");
+    REQUIRE(tokens[1][3].getToken() == "COMMA");
+    REQUIRE(tokens[1][4].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[1][4].getValue() == "age");
+
+    // Line 2: Person(int id, int age):
+    REQUIRE(tokens[2][0].getToken() == "INDENT");
+    REQUIRE(tokens[2][1].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[2][1].getValue() == "Person");
+    REQUIRE(tokens[2][2].getToken() == "LPAREN");
+    REQUIRE(tokens[2][3].getToken() == "INTTYPE");
+    REQUIRE(tokens[2][4].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[2][4].getValue() == "id");
+    REQUIRE(tokens[2][5].getToken() == "COMMA");
+    REQUIRE(tokens[2][6].getToken() == "INTTYPE");
+    REQUIRE(tokens[2][7].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[2][7].getValue() == "age");
+    REQUIRE(tokens[2][8].getToken() == "RPAREN");
+    REQUIRE(tokens[2][9].getToken() == "COLON");
+
+    // Line 3: self.id = id
+    REQUIRE(tokens[3][0].getToken() == "INDENT");
+    REQUIRE(tokens[3][1].getToken() == "INDENT");
+    REQUIRE(tokens[3][2].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[3][2].getValue() == "self");
+    REQUIRE(tokens[3][3].getToken() == "DOT");
+    REQUIRE(tokens[3][4].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[3][4].getValue() == "id");
+    REQUIRE(tokens[3][5].getToken() == "ASSIGN");
+    REQUIRE(tokens[3][6].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[3][6].getValue() == "id");
+}
+
+TEST_CASE("Lexer tokenizes bundle methods with custom return types and borrow parameters", "[lexer]")
+{
+    std::string source =
+        "bundle Player:\n"
+        "    Vector coords\n"
+        "    move(borrow Vector delta) -> Player:\n"
+        "        return self";
+
+    lexer.tokenizeFile(source);
+    auto tokens = lexer.getTokens();
+
+    REQUIRE(tokens.size() >= 4);
+
+    // Line 1: Vector coords
+    REQUIRE(tokens[1][0].getToken() == "INDENT");
+    REQUIRE(tokens[1][1].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[1][1].getValue() == "Vector");
+    REQUIRE(tokens[1][2].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[1][2].getValue() == "coords");
+
+    // Line 2: move(borrow Vector delta) -> Player:
+    REQUIRE(tokens[2][0].getToken() == "INDENT");
+    REQUIRE(tokens[2][1].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[2][1].getValue() == "move");
+    REQUIRE(tokens[2][2].getToken() == "LPAREN");
+    REQUIRE(tokens[2][3].getToken() == "BORROW");
+    REQUIRE(tokens[2][4].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[2][4].getValue() == "Vector");
+    REQUIRE(tokens[2][5].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[2][5].getValue() == "delta");
+    REQUIRE(tokens[2][6].getToken() == "RPAREN");
+    REQUIRE(tokens[2][7].getToken() == "ARROW");
+    REQUIRE(tokens[2][8].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[2][8].getValue() == "Player");
+    REQUIRE(tokens[2][9].getToken() == "COLON");
+
+    // Line 3: return self
+    REQUIRE(tokens[3][0].getToken() == "INDENT");
+    REQUIRE(tokens[3][1].getToken() == "INDENT");
+    REQUIRE(tokens[3][2].getToken() == "RETURN");
+    REQUIRE(tokens[3][3].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[3][3].getValue() == "self");
+}
+
+TEST_CASE("Lexer tokenizes chained bundle field access and method calls", "[lexer]")
+{
+    std::string source =
+        "p.coords.x += 5\n"
+        "int total = p.getCoords().sum()";
+
+    lexer.tokenizeFile(source);
+    auto tokens = lexer.getTokens();
+
+    REQUIRE(tokens.size() >= 2);
+
+    // Line 0: p.coords.x += 5
+    REQUIRE(tokens[0][0].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[0][0].getValue() == "p");
+    REQUIRE(tokens[0][1].getToken() == "DOT");
+    REQUIRE(tokens[0][2].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[0][2].getValue() == "coords");
+    REQUIRE(tokens[0][3].getToken() == "DOT");
+    REQUIRE(tokens[0][4].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[0][4].getValue() == "x");
+    REQUIRE(tokens[0][5].getToken() == "PLUSASSIGN");
+    REQUIRE(tokens[0][6].getToken() == "INT");
+    REQUIRE(tokens[0][6].getValue() == "5");
+
+    // Line 1: int total = p.getCoords().sum()
+    REQUIRE(tokens[1][0].getToken() == "INTTYPE");
+    REQUIRE(tokens[1][1].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[1][1].getValue() == "total");
+    REQUIRE(tokens[1][2].getToken() == "ASSIGN");
+    REQUIRE(tokens[1][3].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[1][3].getValue() == "p");
+    REQUIRE(tokens[1][4].getToken() == "DOT");
+    REQUIRE(tokens[1][5].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[1][5].getValue() == "getCoords");
+    REQUIRE(tokens[1][6].getToken() == "LPAREN");
+    REQUIRE(tokens[1][7].getToken() == "RPAREN");
+    REQUIRE(tokens[1][8].getToken() == "DOT");
+    REQUIRE(tokens[1][9].getToken() == "IDENTIFIER");
+    REQUIRE(tokens[1][9].getValue() == "sum");
+    REQUIRE(tokens[1][10].getToken() == "LPAREN");
+    REQUIRE(tokens[1][11].getToken() == "RPAREN");
 }

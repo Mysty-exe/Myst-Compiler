@@ -6,9 +6,10 @@ A custom, cross-platform programming language compiler written from scratch in C
 
 - **LLVM IR Backend:** Generates LLVM Intermediate Representation (IR), enabling optimization and native machine code generation.
 - **Cross-Platform Support:** Supports native compilation targets for Windows (`x86_64-pc-windows-msvc`) and Linux (`x86_64-pc-linux-gnu`).
-- **Primitive Type System:** Supports integers (`int`), doubles (`decimal`), booleans (`bool`), single-byte characters (`char`).
-- **Structured Control Flow:** Provides indentation-based blocks, conditional statements (`if`, `elseif`, `else`), and loops (`while`).
-- **Functions and Recursion:** Supports function declarations, return types, and recursive function calls.
+- **Primitive & Custom `bundle` Types:** Supports primitives (`int`, `decimal`, `bool`, `char`), type inference (`infer`), and custom value-typed `bundle` structs with nested fields, overloaded constructors, and methods.
+- **Deterministic Memory Semantics:** Supports pass-by-value copying alongside explicit mutable references (`borrow`) without garbage collection.
+- **Structured Control Flow:** Provides indentation-based blocks, conditional statements (`if`, `elseif`, `else`), loops (`while`), and compound assignments (`+=`, `-=`, `*=`, `/=`).
+- **Functions and Recursion:** Supports free function declarations, methods, return types, and recursive calls.
 - **Runtime Error Handling:** Includes runtime safety checks for illegal operations, such as division by zero, to prevent undefined behavior and handle errors gracefully.
 
 ## Syntax Overview
@@ -16,17 +17,36 @@ A custom, cross-platform programming language compiler written from scratch in C
 Myst source files use the `.ms` (or `.myst`) extension. Here is an example demonstrating function declarations, conditional statements, recursion, variable declarations, and output.
 
 ```ms
+bundle Vector:
+    int x, y
+
+    Vector(int x, int y):
+        self.x = x
+        self.y = y
+
+    sum() -> int:
+        return self.x + self.y
+
+func scaleInPlace(borrow Vector v, int factor):
+    v.x *= factor
+    v.y *= factor
+
 func factorial(int n) -> int:
-    if (n <= 1):
+    if n <= 1:
         return 1
 
     return n * factorial(n - 1)
 
+Vector v = Vector(3, 4)
+scaleInPlace(v, 10)
+print(v.sum())
 
 infer ans = factorial(5)
 print(ans)
 
-// Expected output: 120
+// Expected output:
+// 70
+// 120
 ```
 
 ## Architecture

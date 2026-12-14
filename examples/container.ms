@@ -1,55 +1,30 @@
 bundle Vector:
     int x, y
-    Vector():
-        self.x = 324
-        self.y = 234
 
-bundle Player:
-    Vector coords
-    int age
+    Vector(int x, int y):
+        self.x = x
+        self.y = y
 
-    Player(Vector vector, int num):
-        self.coords = vector
-        self.age = num
+    sum() -> int:
+        return self.x + self.y
 
-    Player(int num):
-        self.age = num
-        Player p = Player()
-        return p
-    
-    Player():
-        return Player(34)
+func scaleInPlace(borrow Vector v, int factor):
+    v.x *= factor
+    v.y *= factor
 
-    initPlayer() -> Player:
-        Player player = Player(32)
-        return player
+func factorial(int n) -> int:
+    if n <= 1:
+        return 1
 
-    initSelf() -> Player:
-        return self
+    return n * factorial(n - 1)
 
-    getX() -> int:
-        return self.age
+Vector v = Vector(3, 4)
+scaleInPlace(v, 10)
+print(v.sum())
 
-func testFunc(borrow int x):
-    x += 4243
-    print(x)
+infer ans = factorial(5)
+print(ans)
 
-func initFunc() -> Player:
-    return Player(234)
-
-func initFunc2(Player p) -> Player:
-    print(p.age + 63345)
-    return p
-
-func initFunc3(borrow Player p) -> Player:
-    return p
-
-func initFunc4(borrow Player p) -> Player:
-    print(p.age + 234)
-    Player kjs = Player(Vector(), 324)
-    return kjs
-
-Player p = initFunc()
-Player p2 = initFunc2(Player())
-Player p3 = initFunc3(p2)
-Player p4 = initFunc4(p3)
+// Expected output:
+// 70
+// 120

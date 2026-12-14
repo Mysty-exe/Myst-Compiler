@@ -1,0 +1,1 @@
+method_on_primitive.ms - Semantic Error on line 2: 'getAge' isn't a method in int.

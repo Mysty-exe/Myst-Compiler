@@ -229,6 +229,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
                 {
                     if (symbol->getType() == "VAR" && symbol->getName() == bundle)
                     {
+                        symbol->setUsed(true);
                         bundleName = symbol->getDataType();
                         bundleType = bundleName;
                         found = true;
@@ -268,7 +269,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
                 }
             }
 
-            throwSemanticError(line, "'" + name + "' isn't a method in " + bundle + ".");
+            throwSemanticError(line, "'" + name + "' isn't a method in " + getDataTypeStr(bundleType) + ".");
         }
     }
 
@@ -549,7 +550,7 @@ void CallExprNode::storeValue(std::string &ir, std::string &newType, const std::
             if (!inScope)
                 continue;
 
-            if (tempVarMap[i][j].size() == 2 && ((tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "ptr") || (bundlePrefix == "self" && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "bundleptr")))
+            if (tempVarMap[i][j].size() == 2 && ((bundlePrefix == "" && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "ptr") || (tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == bundlePrefix + "ptr") || (bundlePrefix == "self" && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "selfptr")))
             {
                 globalVar = false;
                 ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr %" + std::to_string(j + 1) + ", align " + mapNumBytesIR(llvmType) + "\n";
@@ -562,11 +563,7 @@ void CallExprNode::storeValue(std::string &ir, std::string &newType, const std::
     }
 
     if (globalVar)
-    {
         ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
-    }
-
-    llvmInfo.addTempVar({name, "ptr"});
 }
 std::string CallExprNode::getPtrTempVariable(LLVMInfo &llvmInfo, bool global)
 {
@@ -603,13 +600,20 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
     if (!isDataType(returnType) && returnType != "void" && inAssignment == "")
     {
         ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(returnType) + ", align " + mapNumBytesIR(returnType) + "\n";
-        llvmInfo.addTempVar({name, "ptr"});
+        llvmInfo.addTempVar({name, bundle + "ptr"});
     }
 
     if (imported)
         prefix = "." + llvmInfo.getImportName(modName) + ".";
 
     std::string callName = prefix + name;
+
+    if (bundle == "self" && bundleName != "")
+        callName += "." + bundleName;
+
+    if (bundle != "" && bundle != "self")
+        callName += "." + bundleType;
+
     for (int i = 0; i < argTypes.size(); i++)
         callName += "." + argTypes[i];
 
@@ -634,16 +638,6 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
 
     if (name == "toInt" || name == "toDecimal" || name == "toChar" || name == "toBool")
         callName = name;
-
-    if (bundle == "self" && bundleName != "")
-    {
-        callName += "." + bundleName;
-    }
-
-    if (bundle != "" && bundle != "self")
-    {
-        callName += "." + bundleType;
-    }
 
     std::vector<std::string> args;
     for (int i = 0; i < arguments.size(); i++)
@@ -742,15 +736,20 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
         std::string copy;
         if (!isDataType(returnType) && returnType != "void" && !isConstructor)
         {
-            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca %" + returnType + ", align 8\n";
-            copy = "%" + std::to_string(llvmInfo.getNextTempVar());
-            llvmInfo.addTempVar({copy, "ptr"});
+            if (inAssignment == "")
+            {
+                ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca %" + returnType + ", align 8\n";
+                copy = "%" + std::to_string(llvmInfo.getNextTempVar());
+                llvmInfo.addTempVar({copy, "ptr"});
+            }
+            else
+                copy = getPtrTempVariableFromName(llvmInfo, inAssignment);
         }
 
         if (returnType != "void" && isDataType(returnType))
         {
             ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = call " + mapTypeIR(returnType) + " @" + callName + "(";
-            llvmInfo.addTempVar({name, "ptr"});
+            llvmInfo.addTempVar({name, bundle + "ptr"});
         }
         else
             ir += "call " + ((isDataType(returnType)) ? mapTypeIR(returnType) : "void") + " @" + callName + "(";
@@ -978,13 +977,13 @@ void AssignNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
     if (!global && declared)
     {
         ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(identifier->getType()) + ", align " + mapNumBytesIR(identifier->getType()) + "\n";
-        llvmInfo.addTempVar({identifier->getName(), "ptr"});
+        llvmInfo.addTempVar({identifier->getName(), identifier->getBundle() + "ptr"});
     }
 
     std::vector<std::string> loadedVars;
     std::string newType = identifier->getType();
 
-    if (identifier->getBundle().size() > 0)
+    if (identifier->getBundle().size() > 0 && identifier->getBundle() != "self")
     {
         identifier->loadVariables(ir, newType, loadedVars, llvmInfo, global, prefix);
         loadedVars.clear();
@@ -1056,6 +1055,7 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
                             if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType, bundleName) && !canCoerce(identifier->inferType(semanticsInfo, bundleName), returnType))
                                 throwSemanticError(line, "Return statement doesn't return the required return type.");
 
+                            std::cout << returnType << std::endl;
                             if (returnType == "void" && identifier != nullptr)
                                 throwSemanticError(line, "Return statement found in a function that doesn't have a return type.");
                         }
