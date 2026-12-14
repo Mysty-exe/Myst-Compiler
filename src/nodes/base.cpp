@@ -50,6 +50,9 @@ std::string getDataTypeStr(const std::string &str)
     if (str == "INFER")
         return "infer";
 
+    if (str.substr(0, 7) == "BORROW.")
+        return "borrow " + getDataTypeStr(str.substr(7));
+
     return str;
 }
 
@@ -248,7 +251,7 @@ void coerceValue(std::string &ir, LLVMInfo &llvmInfo, std::string name, std::str
     llvmInfo.addTempVar({name, origType, newType});
 }
 
-std::string getPtrTempVariable(LLVMInfo &llvmInfo, std::string bundle, std::string name, bool global)
+std::string getPtrTempVariableFromName(LLVMInfo &llvmInfo, std::string name, std::string bundle, bool global)
 {
     if (global)
         return "@" + name;
@@ -540,6 +543,7 @@ std::string LiteralNode<T>::inferType(SemanticsInfo &semanticsInfo, std::string 
 template <typename T>
 void LiteralNode<T>::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundlePrefix, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
+    global = (bundlePrefix.size() != 0) ? false : global;
     std::string localOrGlobal;
     std::string name = assignmentName;
 
@@ -700,6 +704,10 @@ std::string IdentifierNode::getBundleType() const
 {
     return bundleType;
 }
+void IdentifierNode::setBundleType(std::string bundleType)
+{
+    this->bundleType = bundleType;
+}
 std::string IdentifierNode::getModName() const
 {
     return modName;
@@ -818,7 +826,7 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
                     }
                 }
 
-                throwSemanticError(line, "'" + name + "' isn't a parameter in " + bundle + ".");
+                throwSemanticError(line, "'" + name + "' isn't a parameter in " + bundleName + ".");
             }
 
             return false;
@@ -879,6 +887,7 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string 
                             if (varSymbol->getType() == "VAR" && varSymbol->getName() == name)
                             {
                                 this->type = varSymbol->getDataType();
+                                bundleType = bundleName;
                                 return varSymbol->getDataType();
                             }
                         }
@@ -899,6 +908,7 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string 
                         {
                             symbol->setUsed(true);
                             bundleName = symbol->getDataType();
+                            bundleType = bundleName;
                             found = true;
                         }
                     }
@@ -916,6 +926,7 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string 
                         {
                             if (varSymbol->getType() == "VAR" && varSymbol->getName() == name)
                             {
+                                bundleType = bundleName;
                                 if (varSymbol->getDataType() == type)
                                     this->type = varSymbol->getDataType();
 
@@ -925,7 +936,7 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string 
                     }
                 }
 
-                throwSemanticError(line, "'" + name + "' isn't a parameter in " + bundle + ".");
+                throwSemanticError(line, "'" + name + "' isn't a parameter in " + bundleName + ".");
             }
         }
 
@@ -962,7 +973,7 @@ void IdentifierNode::loadVariables(std::string &ir, std::string &newType, std::v
         }
         else
         {
-            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %" + bundleType + ", ptr @" + prefix + bundle + ", i32 0, i32 " + std::to_string(llvmInfo.getBundleIndex(prefix + bundle, name)) + "\n";
+            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %" + bundleType + ", ptr @" + prefix + bundle + ", i32 0, i32 " + std::to_string(llvmInfo.getBundleIndex(prefix + bundleType, name)) + "\n";
             llvmInfo.addTempVar({name, "ptr"});
 
             ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load " + mapTypeIR(type) + ", ptr %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", align " + mapNumBytesIR(type) + "\n";
@@ -997,7 +1008,7 @@ void IdentifierNode::loadVariables(std::string &ir, std::string &newType, std::v
                 }
                 else
                 {
-                    ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %" + bundleType + ", ptr %" + std::to_string(j + 1) + ", i32 0, i32 " + std::to_string(llvmInfo.getBundleIndex(prefix + bundle, name)) + "\n";
+                    ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %" + bundleType + ", ptr %" + std::to_string(j + 1) + ", i32 0, i32 " + std::to_string(llvmInfo.getBundleIndex(prefix + bundleType, name)) + "\n";
                     llvmInfo.addTempVar({name, "ptr"});
 
                     ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load " + mapTypeIR(type) + ", ptr %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", align " + mapNumBytesIR(type) + "\n";
@@ -1027,6 +1038,7 @@ void IdentifierNode::loadVariables(std::string &ir, std::string &newType, std::v
 }
 void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundlePrefix, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
+    global = (bundlePrefix.size() != 0) ? false : global;
     std::string tempVarName = std::to_string(llvmInfo.getCurrentTempVar());
     std::string llvmType = (type != newType) ? newType : type;
 

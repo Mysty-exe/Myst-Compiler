@@ -154,7 +154,7 @@ bool canCoerceLossless(std::string origType, std::string newType);
 bool canCoerceLossy(std::string origType, std::string newType);
 bool checkTempVarInScope(std::string currentTempVar, int &outOfScope);
 void coerceValue(std::string &ir, LLVMInfo &llvmInfo, std::string name, std::string newTempName, std::string oldTempName, std::string origType, std::string newType, bool isExpression = false);
-std::string getPtrTempVariable(LLVMInfo &llvmInfo, std::string name, std::string bundle = "", bool global = false);
+std::string getPtrTempVariableFromName(LLVMInfo &llvmInfo, std::string name, std::string bundle = "", bool global = false);
 
 struct Node
 {
@@ -252,6 +252,7 @@ public:
     std::string getBundle();
     void setBundle(std::string bundle);
     std::string getBundleType() const;
+    void setBundleType(std::string bundleType);
     std::string getModName() const;
     bool isImported();
     void setImported(std::string modName);
@@ -320,7 +321,7 @@ private:
     std::string name, returnType, modName, bundle, bundleType, inAssignment;
     std::vector<std::string> argTypes;
     std::vector<std::unique_ptr<Node>> arguments;
-    bool imported, callingMethod;
+    bool imported, isConstructor, callingMethod;
 
     std::vector<int> checkFuncArgs(SemanticsInfo &semanticsInfo, FuncSymbol *&funcSymbol, std::string bundleName);
     void checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsInfo, std::string type, FuncSymbol *&funcSymbol, std::vector<int> &funcArgs, bool &ambiguous, bool importing, std::string bundleName);
@@ -374,13 +375,14 @@ public:
 struct ReturnStmtNode : Node
 {
 private:
-    std::string returnType;
+    std::string returnType, inFuncName;
     std::unique_ptr<Node> identifier;
 
 public:
     ReturnStmtNode(int line, std::unique_ptr<Node> identifier = nullptr);
     ~ReturnStmtNode() override;
     void setType(std::string type);
+    void setInFuncName(std::string funcName);
     void checkSemantics(SemanticsInfo &semanticsInfo, const std::string &funcName, const std::string &bundleName = "");
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "", std::string bundleName = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;
