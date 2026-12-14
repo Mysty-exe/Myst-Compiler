@@ -535,7 +535,7 @@ void CallExprNode::storeValue(std::string &ir, std::string &newType, const std::
 
     if (global)
     {
-        ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
+        ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + prefix + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
         return;
     }
 
@@ -563,7 +563,7 @@ void CallExprNode::storeValue(std::string &ir, std::string &newType, const std::
     }
 
     if (globalVar)
-        ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
+        ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + prefix + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
 }
 std::string CallExprNode::getPtrTempVariable(LLVMInfo &llvmInfo, bool global)
 {
@@ -990,7 +990,7 @@ void AssignNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
     }
 
     value->loadVariables(ir, newType, loadedVars, llvmInfo, global, prefix);
-    value->storeValue(ir, newType, prefix + identifier->getName(), identifier->getBundle(), llvmInfo, global, prefix, bundleName);
+    value->storeValue(ir, newType, identifier->getName(), identifier->getBundle(), llvmInfo, global, prefix, bundleName);
 }
 
 ReturnStmtNode::ReturnStmtNode(int line, std::unique_ptr<Node> identifier)
@@ -1055,7 +1055,6 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
                             if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType, bundleName) && !canCoerce(identifier->inferType(semanticsInfo, bundleName), returnType))
                                 throwSemanticError(line, "Return statement doesn't return the required return type.");
 
-                            std::cout << returnType << std::endl;
                             if (returnType == "void" && identifier != nullptr)
                                 throwSemanticError(line, "Return statement found in a function that doesn't have a return type.");
                         }

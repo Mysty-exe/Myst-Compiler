@@ -577,6 +577,9 @@ void LiteralNode<T>::storeValue(std::string &ir, std::string &newType, const std
     if (name.substr(0, 7) == ".return")
         localOrGlobal = "%";
 
+    if (localOrGlobal == "@")
+        name = prefix + name;
+
     if constexpr (std::is_same_v<T, int>)
     {
         if (newType == "DECIMALTYPE")
@@ -1045,9 +1048,9 @@ void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std
     if (global)
     {
         if (!isDataType(type))
-            ir += "call void @" + type + ".copy(ptr " + getPtrTempVariable(llvmInfo, global) + ", ptr @" + assignmentName + ")\n";
+            ir += "call void @" + type + ".copy(ptr " + getPtrTempVariable(llvmInfo, global) + ", ptr @" + prefix + assignmentName + ")\n";
         else
-            ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
+            ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + prefix + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
         return;
     }
 
@@ -1081,9 +1084,9 @@ void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std
     if (globalVar)
     {
         if (!isDataType(type))
-            ir += "call void @" + type + ".copy(ptr " + getPtrTempVariable(llvmInfo, global) + ", ptr @" + assignmentName + ")\n";
+            ir += "call void @" + type + ".copy(ptr " + getPtrTempVariable(llvmInfo, global) + ", ptr @" + prefix + assignmentName + ")\n";
         else
-            ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
+            ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + prefix + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
     }
 }
 std::string IdentifierNode::getPtrTempVariable(LLVMInfo &llvmInfo, bool global)

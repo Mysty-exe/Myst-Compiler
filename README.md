@@ -107,6 +107,7 @@ On Windows:
 
 ## Future Work
 
-- Strings and Lists/Arrays
+- Access Modifiers and Importing/Exporting Bundles
+- Strings and Arrays
 - For loops and indexing
-- Custom Types
+- Templates

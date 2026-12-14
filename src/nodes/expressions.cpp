@@ -437,7 +437,7 @@ void BinaryExprNode::storeValue(std::string &ir, std::string &newType, const std
             coerceValue(ir, llvmInfo, assignmentName, std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getCurrentTempVar()), operandType, newType, true);
         }
 
-        ir += "store " + mapTypeIR(resultType) + " %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", ptr @" + assignmentName + ", align " + mapNumBytesIR(resultType) + "\n";
+        ir += "store " + mapTypeIR(resultType) + " %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", ptr @" + prefix + assignmentName + ", align " + mapNumBytesIR(resultType) + "\n";
         return;
     }
 
@@ -476,7 +476,7 @@ void BinaryExprNode::storeValue(std::string &ir, std::string &newType, const std
             coerceValue(ir, llvmInfo, assignmentName, std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getCurrentTempVar()), operandType, newType, true);
         }
 
-        ir += "store " + mapTypeIR(resultType) + " %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", ptr @" + assignmentName + ", align " + mapNumBytesIR(resultType) + "\n";
+        ir += "store " + mapTypeIR(resultType) + " %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", ptr @" + prefix + assignmentName + ", align " + mapNumBytesIR(resultType) + "\n";
     }
 }
 
@@ -689,6 +689,6 @@ void UnaryExprNode::storeValue(std::string &ir, std::string &newType, const std:
         if (operandType != newType)
             coerceValue(ir, llvmInfo, assignmentName, std::to_string(llvmInfo.getNextTempVar()), std::to_string(llvmInfo.getCurrentTempVar()), operandType, newType, true);
 
-        ir += "store " + mapTypeIR(resultType) + " %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", ptr @" + assignmentName + ", align " + mapNumBytesIR(resultType) + "\n";
+        ir += "store " + mapTypeIR(resultType) + " %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", ptr @" + prefix + assignmentName + ", align " + mapNumBytesIR(resultType) + "\n";
     }
 }
