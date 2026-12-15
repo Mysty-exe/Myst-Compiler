@@ -648,18 +648,20 @@ void ImportNode::print(int depth) const
     std::cout << depthTabs << "\tModule Name: " << moduleName << std::endl;
 }
 
-IdentifierNode::IdentifierNode(std::string name, int line)
+IdentifierNode::IdentifierNode(std::string name, int line, std::string accessMod)
 {
     this->name = name;
     this->line = line;
+    this->accessModifier = accessMod;
     this->type = "";
     imported = false;
     modName = "";
 }
-IdentifierNode::IdentifierNode(std::string name, std::string type, int line)
+IdentifierNode::IdentifierNode(std::string name, std::string type, int line, std::string accessMod)
 {
     this->name = name;
     this->line = line;
+    this->accessModifier = accessMod;
     imported = false;
     modName = "";
 
@@ -686,6 +688,10 @@ std::string IdentifierNode::getName() const
 std::string IdentifierNode::getType() const
 {
     return type;
+}
+std::string IdentifierNode::getAccessModifier() const
+{
+    return accessModifier;
 }
 void IdentifierNode::setName(std::string name)
 {
@@ -820,6 +826,9 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
                         {
                             if (varSymbol->getType() == "VAR" && varSymbol->getName() == name)
                             {
+                                if (varSymbol->getAccessModifier() != "public")
+                                    throwSemanticError(line, "'" + name + "' isn't a public variable in " + bundleName + ".");
+
                                 if (varSymbol->getDataType() == type)
                                     this->type = varSymbol->getDataType();
 
@@ -829,7 +838,7 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
                     }
                 }
 
-                throwSemanticError(line, "'" + name + "' isn't a parameter in " + bundleName + ".");
+                throwSemanticError(line, "'" + name + "' isn't a variable in " + bundleName + ".");
             }
 
             return false;
@@ -929,6 +938,9 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string 
                         {
                             if (varSymbol->getType() == "VAR" && varSymbol->getName() == name)
                             {
+                                if (varSymbol->getAccessModifier() != "public")
+                                    throwSemanticError(line, "'" + name + "' isn't a public variable in " + bundleName + ".");
+
                                 bundleType = bundleName;
                                 if (varSymbol->getDataType() == type)
                                     this->type = varSymbol->getDataType();
@@ -939,7 +951,7 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string 
                     }
                 }
 
-                throwSemanticError(line, "'" + name + "' isn't a parameter in " + bundleName + ".");
+                throwSemanticError(line, "'" + name + "' isn't a variable in " + bundleName + ".");
             }
         }
 

@@ -238,15 +238,16 @@ public:
 struct IdentifierNode : Node
 {
 private:
-    std::string name, modName, type, bundle, bundleType;
+    std::string name, modName, type, bundle, bundleType, accessModifier;
     bool imported;
 
 public:
-    IdentifierNode(std::string name, int line);
-    IdentifierNode(std::string name, std::string returnType, int line);
+    IdentifierNode(std::string name, int line, std::string accessMod = "");
+    IdentifierNode(std::string name, std::string returnType, int line, std::string accessMod = "");
     ~IdentifierNode() override;
     std::string getName() const;
     std::string getType() const;
+    std::string getAccessModifier() const;
     void setName(std::string name);
     void setType(std::string type);
     std::string getBundle();
@@ -430,18 +431,18 @@ public:
 struct FuncNode : Node
 {
 private:
-    std::string name;
-    std::string returnType;
+    std::string name, returnType, accessModifier;
     std::vector<std::unique_ptr<ParamNode>> parameters;
     std::unique_ptr<BlockNode> body;
     bool emptyFunction;
     std::vector<Node *> returnStmts;
 
 public:
-    FuncNode(std::string name, std::string returnType, std::vector<std::unique_ptr<ParamNode>> &parameters, std::unique_ptr<BlockNode> &body, int line);
+    FuncNode(std::string name, std::string returnType, std::vector<std::unique_ptr<ParamNode>> &parameters, std::unique_ptr<BlockNode> &body, int line, std::string accessMod = "");
     ~FuncNode() override;
-    std::string getName();
-    std::string getReturnType();
+    std::string getName() const;
+    std::string getReturnType() const;
+    std::string getAccessModifier() const;
     void setReturnType(std::string type);
     std::vector<std::unique_ptr<ParamNode>> &getParameters();
     std::vector<std::unique_ptr<Node>> &getStatements();

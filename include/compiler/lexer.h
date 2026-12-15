@@ -12,6 +12,8 @@ enum class TokenType
     BUNDLE,
     EXPOSE,
     BRING,
+    PRIVATE,
+    PUBLIC,
     MODULE,
     AS,
     FUNC,

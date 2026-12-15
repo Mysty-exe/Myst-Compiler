@@ -1,5 +1,5 @@
 bundle Vector:
-    int x, y
+    public int x, y
 
     Vector():
         self.x = 10
@@ -27,7 +27,7 @@ bundle Vector:
 
 bundle Player:
     Vector coords
-    int age
+    public int age
 
     Player():
         return Player(Vector(1, 2), 18)

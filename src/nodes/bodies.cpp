@@ -53,9 +53,10 @@ void ParamNode::print(int depth) const
     std::cout << depthTabs << "ParameterNode: " << getDataTypeStr(type) << " " << name << (reference ? ", Borrowing" : "") << std::endl;
 }
 
-FuncNode::FuncNode(std::string name, std::string returnType, std::vector<std::unique_ptr<ParamNode>> &parameters, std::unique_ptr<BlockNode> &body, int line)
+FuncNode::FuncNode(std::string name, std::string returnType, std::vector<std::unique_ptr<ParamNode>> &parameters, std::unique_ptr<BlockNode> &body, int line, std::string accessMod)
 {
     this->name = name;
+    this->accessModifier = accessMod;
     this->parameters = std::move(parameters);
     this->body = std::move(body);
     this->line = line;
@@ -107,13 +108,17 @@ FuncNode::FuncNode(std::string name, std::string returnType, std::vector<std::un
 FuncNode::~FuncNode()
 {
 }
-std::string FuncNode::getName()
+std::string FuncNode::getName() const
 {
     return name;
 }
-std::string FuncNode::getReturnType()
+std::string FuncNode::getReturnType() const
 {
     return returnType;
+}
+std::string FuncNode::getAccessModifier() const
+{
+    return accessModifier;
 }
 void FuncNode::setReturnType(std::string type)
 {
@@ -493,7 +498,7 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
                 throwSemanticError(line, "'" + identifier->getName() + "' has already been declared as a variable in bundle '" + name + "'.");
         }
 
-        auto varSymbol = std::make_unique<VarSymbol>(identifier->getLine(), true, identifier->getName(), identifier->getType());
+        auto varSymbol = std::make_unique<VarSymbol>(identifier->getLine(), true, identifier->getName(), identifier->getType(), identifier->getAccessModifier());
         varSymbols.push_back(std::move(varSymbol));
     }
 
@@ -551,7 +556,7 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
                 parameters.push_back(func->getParameters()[i]->getType());
         }
 
-        auto funcSymbol = std::make_unique<FuncSymbol>(func->getLine(), true, func->getName(), func->getReturnType(), true, parameters);
+        auto funcSymbol = std::make_unique<FuncSymbol>(func->getLine(), true, func->getName(), func->getReturnType(), true, parameters, func->getAccessModifier());
         funcSymbols.push_back(std::move(funcSymbol));
     }
 

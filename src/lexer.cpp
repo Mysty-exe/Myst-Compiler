@@ -49,7 +49,7 @@ bool validNumber(const std::string &number)
 // Constants
 const std::vector<std::string> Token::reservedFunctions = {"__main__"};
 const std::vector<std::vector<std::string>> Token::builtInFunctions = {{"print", "infer"}, {"print", "infer", "CHARTYPE"}, {"input"}, {"exit", "INTTYPE"}};
-const std::vector<std::string> Token::keywords = {"INTTYPE", "DECIMALTYPE", "CHARTYPE", "BOOLTYPE", "bundle", "void", "bring", "expose", "as", "borrow", "func", "borrow", "infer", "if", "elseif", "while", "stop", "skip", "return", "and", "or", "not"};
+const std::vector<std::string> Token::keywords = {"private", "public", "INTTYPE", "DECIMALTYPE", "CHARTYPE", "BOOLTYPE", "bundle", "void", "bring", "expose", "as", "borrow", "func", "borrow", "infer", "if", "elseif", "while", "stop", "skip", "return", "and", "or", "not"};
 const std::vector<std::string> Token::dataTypes = {"string", "char", "int", "decimal", "bool"};
 const std::vector<std::string> Token::operators = {"+", "-", "*", "/", "%", "^", "<", ">", "!", "==", "!=", "<=", ">=", "->", "&&", "||", "and", "or", "not"};
 const std::vector<std::string> Token::oneCharOperators = {"=", "+", "-", "*", "/", "%", "^", ":", "<", ">", "(", ")", "{", "}", ",", ".", "!"};
@@ -118,6 +118,10 @@ Token::Token(std::string value, int line, int col)
         type = TokenType::BOOLTYPE;
     else if (value == "bundle")
         type = TokenType::BUNDLE;
+    else if (value == "private")
+        type = TokenType::PRIVATE;
+    else if (value == "public")
+        type = TokenType::PUBLIC;
     else if (value == "bring")
         type = TokenType::BRING;
     else if (value == "as")
@@ -262,6 +266,10 @@ std::string Token::getType(TokenType type)
         return "DECIMALTYPE";
     case TokenType::BOOLTYPE:
         return "BOOLTYPE";
+    case TokenType::PUBLIC:
+        return "PUBLIC";
+    case TokenType::PRIVATE:
+        return "PRIVATE";
     case TokenType::BUNDLE:
         return "BUNDLE";
     case TokenType::BRING:

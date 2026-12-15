@@ -253,6 +253,9 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
                     {
                         if (func->getType() == "FUNC" && func->getName() == name)
                         {
+                            if (func->getAccessModifier() != "public")
+                                throwSemanticError(line, "'" + name + "' isn't a public method in " + bundleName + ".");
+
                             auto *derivedFuncSymbol = static_cast<FuncSymbol *>(func.get());
                             if ((type == "" || func->getDataType() == type || canCoerce(func->getDataType(), type)) && arguments.size() == func->getNumParameters())
                             {
@@ -287,6 +290,9 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
                 auto *derivedFuncSymbol = static_cast<FuncSymbol *>(func.get());
                 if (func->getName() == name && (type == "" || func->getDataType() == type || canCoerce(func->getDataType(), type)) && arguments.size() == func->getNumParameters())
                 {
+                    if (func->getAccessModifier() != "public")
+                        throwSemanticError(line, "'" + name + "' isn't a public method in " + name + ".");
+
                     std::vector<int> next = checkFuncArgs(semanticsInfo, derivedFuncSymbol, bundleName);
                     if (next.size() > 0 && isAmbiguousFunc(funcArgs, next))
                     {

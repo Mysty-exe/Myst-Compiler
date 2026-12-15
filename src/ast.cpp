@@ -315,16 +315,17 @@ std::string AbstractSyntaxTree::splitLine(const std::vector<Token> &tokens, int 
 std::vector<std::vector<std::string>> AbstractSyntaxTree::getFunctionInformation(const std::vector<Token> &tokenLine, bool inContainer, std::string &name, std::string &returnType) const
 {
     std::vector<std::vector<std::string>> parameters;
-    Token nameToken = (inContainer) ? getNthToken(tokenLine, 1) : getNthToken(tokenLine, 2);
+    int accessMod = (getNthToken(tokenLine, 1).getToken() == "PRIVATE" || getNthToken(tokenLine, 1).getToken() == "PUBLIC") ? 1 : 0;
+    Token nameToken = (inContainer) ? getNthToken(tokenLine, 1 + accessMod) : getNthToken(tokenLine, 2 + accessMod);
 
     if (inContainer)
     {
-        if (getNthToken(tokenLine, 2).getToken() != "LPAREN")
+        if (getNthToken(tokenLine, 2 + accessMod).getToken() != "LPAREN")
             throwSyntaxError(nameToken.getLineNumber(), "Function couldn't be parsed.");
     }
     else
     {
-        if (getNthToken(tokenLine, 3).getToken() != "LPAREN")
+        if (getNthToken(tokenLine, 3 + accessMod).getToken() != "LPAREN")
             throwSyntaxError(nameToken.getLineNumber(), "Function couldn't be parsed.");
     }
 
@@ -344,7 +345,8 @@ std::vector<std::vector<std::string>> AbstractSyntaxTree::getFunctionInformation
 
     int colonIndex = getTokenIndex(tokenLine, "COLON", false);
 
-    int startParams = 3;
+    int startParams = 3 + accessMod;
+
     int endParams;
     if (arrowIndex == -1)
     {
@@ -823,7 +825,7 @@ std::unique_ptr<AssignNode> AbstractSyntaxTree::getAssignStatement(int index, co
     }
 
     std::string type = splitLine(tokens[line], tabs, index - 2);
-    std::string typeName = tokens[line][index - 2].getToken();
+    std::string typeName = (type == "") ? "" : tokens[line][index - 2].getToken();
     if (((index - tabs) < 3))
     {
         if (type != "" && !isDataType(typeName) && typeName != "INFER" && typeName != "IDENTIFIER")
@@ -936,7 +938,16 @@ std::vector<std::unique_ptr<Node>> AbstractSyntaxTree::buildBundle(const std::st
             return body;
         }
 
-        if (getNthToken(tokens[line], 1).getToken() == "IDENTIFIER" && getNthToken(tokens[line], 2).getToken() == "LPAREN")
+        std::string accessModifier;
+        int start = 1;
+
+        if (getNthToken(tokens[line], start).getToken() == "PUBLIC" || getNthToken(tokens[line], start).getToken() == "PRIVATE")
+        {
+            accessModifier = getNthToken(tokens[line], start).getValue();
+            start += 1;
+        }
+
+        if (getNthToken(tokens[line], start).getToken() == "IDENTIFIER" && getNthToken(tokens[line], start + 1).getToken() == "LPAREN")
         {
             std::string funcName, returnType;
             std::vector<std::vector<std::string>> params = getFunctionInformation(tokens[line], true, funcName, returnType);
@@ -972,7 +983,7 @@ std::vector<std::unique_ptr<Node>> AbstractSyntaxTree::buildBundle(const std::st
             if (funcName == "self")
                 throwSyntaxError(startLine, "'self' can't be used as a function name.");
 
-            std::unique_ptr<FuncNode> func = std::make_unique<FuncNode>(funcName, returnType, parameters, funcBody, startLine);
+            std::unique_ptr<FuncNode> func = std::make_unique<FuncNode>(funcName, returnType, parameters, funcBody, startLine, accessModifier);
             if (func->getName() == name && func->getReturnType() == "")
                 func->setReturnType(name);
 
@@ -982,11 +993,11 @@ std::vector<std::unique_ptr<Node>> AbstractSyntaxTree::buildBundle(const std::st
             continue;
         }
 
-        if (isDataType(getNthToken(tokens[line], 1).getToken()) || getNthToken(tokens[line], 1).getToken() == "IDENTIFIER")
+        if (isDataType(getNthToken(tokens[line], start).getToken()) || getNthToken(tokens[line], start).getToken() == "IDENTIFIER")
         {
-            std::string type = getNthToken(tokens[line], 1).getValue();
+            std::string type = getNthToken(tokens[line], start).getValue();
             bool onComma = false;
-            for (int token = currentIndent + 1; token < tokens[line].size(); token++)
+            for (int token = currentIndent + start; token < tokens[line].size(); token++)
             {
                 if (tokens[line][token].getToken() == "INDENT")
                     break;
@@ -1007,7 +1018,7 @@ std::vector<std::unique_ptr<Node>> AbstractSyntaxTree::buildBundle(const std::st
                         if (tokens[line][token].getValue() == "self")
                             throwSyntaxError(line + 1, "'self' can't be used as an identifier name.");
 
-                        body.push_back(std::make_unique<IdentifierNode>(tokens[line][token].getValue(), type, line + 1));
+                        body.push_back(std::make_unique<IdentifierNode>(tokens[line][token].getValue(), type, line + 1, accessModifier));
                         onComma = true;
                     }
                 }

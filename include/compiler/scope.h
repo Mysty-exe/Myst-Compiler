@@ -8,7 +8,7 @@ struct Symbol
 protected:
     int line;
     bool used, exported;
-    std::string name, type;
+    std::string name, type, accessModifier;
 
 public:
     Symbol(int line, bool used, std::string name, std::string type)
@@ -58,17 +58,20 @@ public:
     }
 
     virtual std::string getType() = 0;
+
+    std::string getAccessModifier() const
+    {
+        return accessModifier;
+    }
 };
 
 struct VarSymbol : Symbol
 {
 private:
-    bool inBundle;
-
 public:
-    VarSymbol(int line, bool used, std::string name, std::string type, bool inBundle = false) : Symbol(line, used, name, type)
+    VarSymbol(int line, bool used, std::string name, std::string type, std::string accessModifier = "") : Symbol(line, used, name, type)
     {
-        this->inBundle = inBundle;
+        this->accessModifier = (accessModifier == "") ? "private" : accessModifier;
     }
 
     ~VarSymbol() override
@@ -89,10 +92,11 @@ private:
     std::vector<std::string> parameterTypes;
 
 public:
-    FuncSymbol(int line, bool used, std::string name, std::string type, bool hasReturnIfNeeded, std::vector<std::string> parameterTypes) : Symbol(line, used, name, type)
+    FuncSymbol(int line, bool used, std::string name, std::string type, bool hasReturnIfNeeded, std::vector<std::string> parameterTypes, std::string accessModifier = "") : Symbol(line, used, name, type)
     {
         this->hasReturnIfNeeded = hasReturnIfNeeded;
         this->parameterTypes = parameterTypes;
+        this->accessModifier = (accessModifier == "") ? "public" : accessModifier;
     }
 
     ~FuncSymbol() override
