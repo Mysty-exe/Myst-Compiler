@@ -238,7 +238,7 @@ public:
 struct IdentifierNode : Node
 {
 private:
-    std::string name, modName, type, bundle, bundleType, accessModifier;
+    std::string name, modName, type, bundle, typeMod, bundleType, accessModifier;
     bool imported;
 
 public:
@@ -247,6 +247,7 @@ public:
     ~IdentifierNode() override;
     std::string getName() const;
     std::string getType() const;
+    std::string getTypeMod() const;
     std::string getAccessModifier() const;
     void setName(std::string name);
     void setType(std::string type);
@@ -365,6 +366,7 @@ public:
     ~AssignNode() override;
     std::string getName() const;
     std::string getType() const;
+    std::string getTypeMod() const;
     std::unique_ptr<Node> &getValue();
     bool isDeclared() const;
     virtual void print(int depth = 0) const override;
@@ -404,7 +406,7 @@ public:
     int getNumStatements() const;
     std::vector<std::unique_ptr<Node>> &getStatements();
     virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName = "") override;
-    void mapToGlobalIR(std::string &ir, std::string prefix);
+    void mapToGlobalIR(std::string &ir, LLVMInfo &llvmInfo, std::string prefix);
     void mapImportsToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::vector<std::string> imports);
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "", std::string bundleName = "") override;
     virtual void findReturnStmts(std::vector<Node *> &stmts) override;

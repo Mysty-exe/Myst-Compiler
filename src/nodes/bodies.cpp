@@ -352,7 +352,7 @@ void BlockNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleN
     for (std::unique_ptr<Node> &statement : statements)
         statement->checkSemantics(semanticsInfo, bundleName);
 }
-void BlockNode::mapToGlobalIR(std::string &ir, std::string prefix)
+void BlockNode::mapToGlobalIR(std::string &ir, LLVMInfo &llvmInfo, std::string prefix)
 {
     for (std::unique_ptr<Node> &node : statements)
     {
@@ -370,7 +370,12 @@ void BlockNode::mapToGlobalIR(std::string &ir, std::string prefix)
             else if (assignment->getType() == "BOOLTYPE")
                 ir += "@" + prefix + assignment->getName() + " = global i1 0, align 1\n";
             else
-                ir += "@" + prefix + assignment->getName() + " = global %" + assignment->getType() + " zeroinitializer, align 8\n";
+            {
+                if (assignment->getTypeMod() == "")
+                    ir += "@" + prefix + assignment->getName() + " = global %" + assignment->getType() + " zeroinitializer, align 8\n";
+                else
+                    ir += "@" + prefix + assignment->getName() + " = global %." + llvmInfo.getImportName(assignment->getTypeMod()) + "." + assignment->getType() + " zeroinitializer, align 8\n";
+            }
         }
     }
 

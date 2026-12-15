@@ -229,7 +229,7 @@ void LLVM::mapToIR(std::vector<std::unique_ptr<AbstractSyntaxTree>> &asts, const
         }
 
         auto *global = static_cast<BlockNode *>(ast->getRoot()->getGlobalCode().get());
-        global->mapToGlobalIR(ir, prefix);
+        global->mapToGlobalIR(ir, tempVars, prefix);
 
         if (ast->isImported())
             global->mapToIR(ir, tempVars, true, prefix);

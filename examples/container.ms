@@ -1,3 +1,5 @@
+expose { Vector }
+
 bundle Vector:
     public int x, y, z
     public decimal magnitude
@@ -16,9 +18,3 @@ bundle Vector:
     
     getZ() -> int:
         return self.z
-
-Vector v = Vector(4, 2, 43)
-print(v.x)
-print(v.y)
-print(v.z)
-print(v.getY())

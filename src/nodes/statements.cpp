@@ -826,6 +826,10 @@ std::string AssignNode::getType() const
 {
     return identifier->getType();
 }
+std::string AssignNode::getTypeMod() const
+{
+    return identifier->getTypeMod();
+}
 std::unique_ptr<Node> &AssignNode::getValue()
 {
     return value;

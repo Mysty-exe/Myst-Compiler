@@ -665,6 +665,12 @@ IdentifierNode::IdentifierNode(std::string name, std::string type, int line, std
     imported = false;
     modName = "";
 
+    if (type.find(" :: ") != std::string::npos)
+    {
+        this->typeMod = type.substr(0, type.find(" :: "));
+        type = type.substr(type.find(" :: ") + 4);
+    }
+
     if (type == "char")
         this->type = "CHARTYPE";
     else if (type == "int")
@@ -688,6 +694,10 @@ std::string IdentifierNode::getName() const
 std::string IdentifierNode::getType() const
 {
     return type;
+}
+std::string IdentifierNode::getTypeMod() const
+{
+    return this->typeMod;
 }
 std::string IdentifierNode::getAccessModifier() const
 {

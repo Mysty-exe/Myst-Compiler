@@ -824,15 +824,19 @@ std::unique_ptr<AssignNode> AbstractSyntaxTree::getAssignStatement(int index, co
             throwSyntaxError(tokens[line][0].getLineNumber(), "Imported variables are read-only.");
     }
 
-    std::string type = splitLine(tokens[line], tabs, index - 2);
+    int nameSize = 1;
+    if (tokens[line][index - 2].getToken() == "DOT")
+        nameSize = 3;
+
+    std::string type = splitLine(tokens[line], tabs, index - nameSize - 1);
     std::string typeName = (type == "") ? "" : tokens[line][index - 2].getToken();
-    if (((index - tabs) < 3))
+    if (type != "")
     {
         if (type != "" && !isDataType(typeName) && typeName != "INFER" && typeName != "IDENTIFIER")
             throwSyntaxError(tokens[line][0].getLineNumber(), "Unexpected type used for variable '" + tokens[line][index - 1].getValue() + "'.");
 
         std::unique_ptr<Node> value = buildIdentifier(tokens[line], index + 1, tokens[line].size() - 2, inBundle);
-        std::unique_ptr<AssignNode> assignStmt(new AssignNode(tokens[line][index - 1].getValue(), splitLine(tokens[line], tabs, index - 2), value, line + 1));
+        std::unique_ptr<AssignNode> assignStmt(new AssignNode(tokens[line][index - 1].getValue(), type, value, line + 1));
 
         return assignStmt;
     }
@@ -868,7 +872,6 @@ std::unique_ptr<AssignNode> AbstractSyntaxTree::getOperatorAssignStatement(int i
     }
 
     std::string type;
-
     std::vector<Token> l;
     bool currentIdentifier = true;
     for (int i = index - 1; i >= 0; i--)
