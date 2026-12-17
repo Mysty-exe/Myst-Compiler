@@ -2,34 +2,49 @@
 
 ParamNode::ParamNode(std::vector<std::string> identifier, int line)
 {
+    std::string typeStr;
+    this->type = std::make_unique<TypeNode>("", "");
     reference = false;
-    if (identifier.size() == 2)
-    {
-        type = identifier[0];
-        name = identifier[1];
-    }
-    else if (identifier.size() == 3 && identifier[0] == "borrow")
+    name = identifier[identifier.size() - 1];
+    if (identifier[0] == "borrow")
     {
         reference = true;
-        type = identifier[1];
-        name = identifier[2];
+        if (identifier.size() == 3)
+            typeStr = identifier[1];
+        else if (identifier.size() == 5 && identifier[2] == "::")
+        {
+            this->type->setMod(identifier[1]);
+            typeStr = identifier[3];
+        }
+        else
+            throwSyntaxError(line, "Couldn't parse parameters.");
     }
     else
-        throwSyntaxError(line, "Couldn't parse parameters.");
+    {
+        if (identifier.size() == 2)
+            typeStr = identifier[0];
+        else if (identifier.size() == 4 && identifier[1] == "::")
+        {
+            this->type->setMod(identifier[0]);
+            typeStr = identifier[2];
+        }
+        else
+            throwSyntaxError(line, "Couldn't parse parameters.");
+    }
 
     if (name == "self")
         throwSyntaxError(line, "'self' can't be used as a parameter name.");
 
-    if (type == "char")
-        this->type = "CHARTYPE";
-    else if (type == "int")
-        this->type = "INTTYPE";
-    else if (type == "decimal")
-        this->type = "DECIMALTYPE";
-    else if (type == "bool")
-        this->type = "BOOLTYPE";
-    else
-        this->type = type;
+    if (typeStr == "char")
+        typeStr = "CHARTYPE";
+    else if (typeStr == "int")
+        typeStr = "INTTYPE";
+    else if (typeStr == "decimal")
+        typeStr = "DECIMALTYPE";
+    else if (typeStr == "bool")
+        typeStr = "BOOLTYPE";
+
+    this->type->setType(typeStr);
     this->line = line;
 }
 ParamNode::~ParamNode()
@@ -41,7 +56,11 @@ std::string ParamNode::getName() const
 }
 std::string ParamNode::getType() const
 {
-    return type;
+    return type->getType();
+}
+std::string ParamNode::getTypeMod() const
+{
+    return type->getMod();
 }
 bool ParamNode::isReference() const
 {
@@ -50,7 +69,7 @@ bool ParamNode::isReference() const
 void ParamNode::print(int depth) const
 {
     std::string depthTabs = repeat_string("\t", depth);
-    std::cout << depthTabs << "ParameterNode: " << getDataTypeStr(type) << " " << name << (reference ? ", Borrowing" : "") << std::endl;
+    std::cout << depthTabs << "ParameterNode: " << getDataTypeStr(type->getType()) << " " << name << (reference ? ", Borrowing" : "") << std::endl;
 }
 
 FuncNode::FuncNode(std::string name, std::string returnType, std::vector<std::unique_ptr<ParamNode>> &parameters, std::unique_ptr<BlockNode> &body, int line, std::string accessMod)
@@ -60,23 +79,30 @@ FuncNode::FuncNode(std::string name, std::string returnType, std::vector<std::un
     this->parameters = std::move(parameters);
     this->body = std::move(body);
     this->line = line;
+    this->returnType = std::make_unique<TypeNode>("", "");
+
+    if (returnType.find(" :: ") != std::string::npos)
+    {
+        this->returnType->setMod(returnType.substr(0, returnType.find(" :: ")));
+        returnType = returnType.substr(returnType.find(" :: ") + 4);
+    }
 
     emptyFunction = false;
     if (this->body->getNumStatements() == 0)
         emptyFunction = true;
 
     if (returnType == "char")
-        this->returnType = "CHARTYPE";
+        returnType = "CHARTYPE";
     else if (returnType == "int")
-        this->returnType = "INTTYPE";
+        returnType = "INTTYPE";
     else if (returnType == "decimal")
-        this->returnType = "DECIMALTYPE";
+        returnType = "DECIMALTYPE";
     else if (returnType == "bool")
-        this->returnType = "BOOLTYPE";
+        returnType = "BOOLTYPE";
     else if (returnType == "")
-        this->returnType = "void";
-    else
-        this->returnType = returnType;
+        returnType = "void";
+
+    this->returnType->setType(returnType);
 
     if (!emptyFunction)
     {
@@ -89,19 +115,20 @@ FuncNode::FuncNode(std::string name, std::string returnType, std::vector<std::un
                 if (ReturnStmtNode *r = dynamic_cast<ReturnStmtNode *>(returnStmt))
                 {
                     r->setInFuncName(name);
-                    r->setType(this->returnType);
+                    r->setType(this->returnType->getType());
+                    r->setTypeMod(this->returnType->getMod());
                 }
             }
         }
         else
         {
-            if (this->returnType != "void")
+            if (this->returnType->getType() != "void")
                 throwSemanticError(line, "Return Statement not found in function.");
         }
     }
     else
     {
-        if (this->returnType != "void")
+        if (this->returnType->getType() != "void")
             throwSemanticError(line, "An Empty Function can't be declared with a return type.");
     }
 }
@@ -114,7 +141,11 @@ std::string FuncNode::getName() const
 }
 std::string FuncNode::getReturnType() const
 {
-    return returnType;
+    return returnType->getType();
+}
+std::string FuncNode::getReturnTypeMod() const
+{
+    return returnType->getMod();
 }
 std::string FuncNode::getAccessModifier() const
 {
@@ -122,7 +153,11 @@ std::string FuncNode::getAccessModifier() const
 }
 void FuncNode::setReturnType(std::string type)
 {
-    returnType = type;
+    returnType->setType(type);
+}
+void FuncNode::setReturnTypeMod(std::string typeMod)
+{
+    returnType->setMod(typeMod);
 }
 std::vector<std::unique_ptr<ParamNode>> &FuncNode::getParameters()
 {
@@ -140,7 +175,7 @@ void FuncNode::print(int depth) const
 {
     std::string depthTabs = repeat_string("\t", depth);
     std::cout << depthTabs << "FunctionNode: " << name << std::endl;
-    std::cout << depthTabs << "\tReturn Type: " << getDataTypeStr(returnType) << std::endl;
+    std::cout << depthTabs << "\tReturn Type: " << getDataTypeStr(returnType->getType()) << std::endl;
     std::cout << depthTabs << "\tParameters: " << std::endl;
     for (int i = 0; i < parameters.size(); i++)
         parameters[i]->print(depth + 2);
@@ -152,20 +187,18 @@ void FuncNode::addSignatureToTable(SemanticsInfo &semanticsInfo, bool includePar
     std::vector<std::string> parameterTypes;
     for (std::unique_ptr<ParamNode> &parameter : parameters)
     {
-        if (parameter->isReference())
-            parameterTypes.push_back("BORROW." + parameter->getType());
-        else
-            parameterTypes.push_back(parameter->getType());
+        std::string parameterType = ((parameter->getTypeMod() == "") ? "" : (parameter->getTypeMod() + " :: ")) + ((parameter->isReference()) ? "BORROW." : "") + parameter->getType();
+        parameterTypes.push_back(parameterType);
     }
 
     int hasReturn = (returnStmts.size() > 0) ? true : false;
-    semanticsInfo.addSymbol(semanticsInfo.getVisibleScope()[0], std::make_unique<FuncSymbol>(FuncSymbol(line, false, name, returnType, hasReturn, parameterTypes)));
+    semanticsInfo.addSymbol(semanticsInfo.getVisibleScope()[0], std::make_unique<FuncSymbol>(FuncSymbol(line, false, name, returnType->getType(), returnType->getMod(), hasReturn, parameterTypes)));
     if (includeParams)
     {
         semanticsInfo.addVisibleScope();
         std::string scope = semanticsInfo.getLatestVisibleScope();
         for (std::unique_ptr<ParamNode> &parameter : parameters)
-            semanticsInfo.addSymbol(scope, std::make_unique<VarSymbol>(parameter->getLine(), false, parameter->getName(), parameter->getType()));
+            semanticsInfo.addSymbol(scope, std::make_unique<VarSymbol>(parameter->getLine(), false, parameter->getName(), parameter->getType(), parameter->getTypeMod()));
     }
 }
 void FuncNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
@@ -183,7 +216,7 @@ void FuncNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleNa
                     bool sameFuncFlag = true;
                     for (int i = 0; i < parameters.size(); i++)
                     {
-                        std::string parameter = (parameters[i]->isReference()) ? "BORROW." + parameters[i]->getType() : parameters[i]->getType();
+                        std::string parameter = (parameters[i]->getTypeMod() == "") ? "" : (parameters[i]->getTypeMod() + " :: ") + ((parameters[i]->isReference()) ? "BORROW." : "") + parameters[i]->getType();
                         if (parameter != derivedSymbol->getParameters()[i])
                         {
                             sameFuncFlag = false;
@@ -223,14 +256,12 @@ void FuncNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::st
 
     std::string funcName = prefix + callName;
     for (int i = 0; i < parameters.size(); i++)
-    {
-        funcName += (parameters[i]->isReference()) ? ".BORROW." + parameters[i]->getType() : "." + parameters[i]->getType();
-    }
+        funcName += ((parameters[i]->getTypeMod() == "") ? "" : (parameters[i]->getTypeMod() + " :: ")) + ((parameters[i]->isReference()) ? ".BORROW." : ".") + parameters[i]->getType();
 
-    ir += "define " + ((!isDataType(returnType) && returnType != "void") ? "void" : mapTypeIR(returnType)) + " @" + funcName + "(";
+    ir += "define " + ((!isDataType(returnType->getType()) && returnType->getType() != "void") ? "void" : mapTypeIR(returnType->getType())) + " @" + funcName + "(";
     llvmInfo.addScope();
 
-    if (returnType != "void" && !isDataType(returnType))
+    if (returnType->getType() != "void" && !isDataType(returnType->getType()))
         ir += (parameters.size() == 0) ? "ptr %sret" : "ptr %sret, ";
 
     for (int i = 0; i < parameters.size(); i++)
@@ -274,10 +305,10 @@ void FuncNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::st
         }
     }
 
-    if (returnType == "void")
+    if (returnType->getType() == "void")
         ir += "ret void\n";
 
-    if (returnType != "void" && !body->getStatements()[body->getNumStatements() - 1]->returnValueInPath())
+    if (returnType->getType() != "void" && !body->getStatements()[body->getNumStatements() - 1]->returnValueInPath())
         throwSemanticError(line, "Code Path without a Return Value Detected.");
 
     if (ir[ir.size() - 2] == ':')
@@ -398,7 +429,10 @@ void BlockNode::mapImportsToIR(std::string &ir, LLVMInfo &llvmInfo, bool global,
     ir += "define i32 @main() {\nentry:\n";
 
     for (const std::string &import : imports)
-        ir += "call i32 @." + import + ".main()\n";
+    {
+        llvmInfo.addTempVar({".call_" + std::to_string(llvmInfo.getCurrentTempVar())});
+        ir += "%.call_" + std::to_string(llvmInfo.getCurrentTempVar()) + " = call i32 @." + import + ".main()\n";
+    }
 
     for (std::unique_ptr<Node> &node : statements)
     {
@@ -503,7 +537,7 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
                 throwSemanticError(line, "'" + identifier->getName() + "' has already been declared as a variable in bundle '" + name + "'.");
         }
 
-        auto varSymbol = std::make_unique<VarSymbol>(identifier->getLine(), true, identifier->getName(), identifier->getType(), identifier->getAccessModifier());
+        auto varSymbol = std::make_unique<VarSymbol>(identifier->getLine(), true, identifier->getName(), identifier->getType(), identifier->getTypeMod(), identifier->getAccessModifier());
         varSymbols.push_back(std::move(varSymbol));
     }
 
@@ -555,13 +589,11 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
         std::vector<std::string> parameters;
         for (int i = 0; i < func->getParameters().size(); i++)
         {
-            if (func->getParameters()[i]->isReference())
-                parameters.push_back("BORROW." + func->getParameters()[i]->getType());
-            else
-                parameters.push_back(func->getParameters()[i]->getType());
+            std::string parameterType = ((func->getParameters()[i]->getTypeMod() == "") ? "" : (func->getParameters()[i]->getTypeMod() + " :: ")) + ((func->getParameters()[i]->isReference()) ? ".BORROW." : "") + func->getParameters()[i]->getType();
+            parameters.push_back(parameterType);
         }
 
-        auto funcSymbol = std::make_unique<FuncSymbol>(func->getLine(), true, func->getName(), func->getReturnType(), true, parameters, func->getAccessModifier());
+        auto funcSymbol = std::make_unique<FuncSymbol>(func->getLine(), true, func->getName(), func->getReturnType(), func->getReturnTypeMod(), true, parameters, func->getAccessModifier());
         funcSymbols.push_back(std::move(funcSymbol));
     }
 
@@ -573,7 +605,7 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
         semanticsInfo.addVisibleScope();
 
         for (std::unique_ptr<ParamNode> &parameter : func->getParameters())
-            semanticsInfo.addSymbol(semanticsInfo.getLatestVisibleScope(), std::make_unique<VarSymbol>(parameter->getLine(), false, parameter->getName(), parameter->getType()));
+            semanticsInfo.addSymbol(semanticsInfo.getLatestVisibleScope(), std::make_unique<VarSymbol>(parameter->getLine(), false, parameter->getName(), parameter->getType(), parameter->getTypeMod()));
 
         for (std::unique_ptr<Node> &node : func->getStatements())
             node->checkSemantics(semanticsInfo, name);
@@ -594,10 +626,6 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
 
     if (!foundConstructor || functions.size() == 0)
         throwSemanticError(line, "No constructor was found in bundle '" + name + "'.");
-
-    for (FuncNode *func : functions)
-    {
-    }
 }
 void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
@@ -667,14 +695,9 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
 
         llvmInfo.addScope();
 
-        ir += "define " + (isDataType(func->getReturnType()) ? mapTypeIR(func->getReturnType()) : "void") + " @" + funcName + ((func->getName() == name) ? "" : "." + name);
-        if (func->getParameters().size() > 0)
-            ir += ".";
+        ir += "define " + (isDataType(func->getReturnType()) ? mapTypeIR(func->getReturnType()) : "void") + " @" + funcName + ((func->getName() == name) ? "" : ".bundle." + name);
         for (int i = 0; i < func->getParameters().size(); i++)
-            if (func->getParameters()[i]->isReference())
-                ir += (i == func->getParameters().size() - 1) ? ("BORROW." + func->getParameters()[i]->getType()) : ("BORROW." + func->getParameters()[i]->getType() + ".");
-            else
-                ir += (i == func->getParameters().size() - 1) ? (func->getParameters()[i]->getType()) : (func->getParameters()[i]->getType() + ".");
+            ir += ((func->getParameters()[i]->getTypeMod() == "") ? "" : (func->getParameters()[i]->getTypeMod() + " :: ")) + ((func->getParameters()[i]->isReference()) ? ".BORROW." : ".") + func->getParameters()[i]->getType();
 
         ir += "(";
         if (!isDataType(func->getReturnType()) && func->getReturnType() != "void" && func->getName() != name)
@@ -783,7 +806,7 @@ void IfStmtNode::setCurrentWhile(int currentStmt)
 }
 void IfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
-    if (!condition->checkType(semanticsInfo, "BOOLTYPE", bundleName))
+    if (!condition->checkType(semanticsInfo, "BOOLTYPE", "", bundleName))
         throwSemanticError(line, "If Statement condition doesn't evaluate to a boolean.");
 
     semanticsInfo.addVisibleScope();
@@ -905,7 +928,7 @@ void ElseIfStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, s
 }
 void ElseIfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
-    if (!condition->checkType(semanticsInfo, "BOOLTYPE", bundleName))
+    if (!condition->checkType(semanticsInfo, "BOOLTYPE", "", bundleName))
         throwSemanticError(line, "Else If Statement condition doesn't evaluate to a boolean.");
 
     semanticsInfo.addVisibleScope();
@@ -1188,7 +1211,7 @@ bool WhileNode::endsWithBranchStmt()
 }
 void WhileNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
-    if (!condition->checkType(semanticsInfo, "BOOLTYPE", bundleName))
+    if (!condition->checkType(semanticsInfo, "BOOLTYPE", "", bundleName))
         throwSemanticError(line, "While loop condition doesn't evaluate to a boolean.");
 
     semanticsInfo.addVisibleScope();

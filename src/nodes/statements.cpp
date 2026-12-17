@@ -117,17 +117,33 @@ std::vector<int> CallExprNode::checkFuncArgs(SemanticsInfo &semanticsInfo, FuncS
     for (int k = 0; k < funcSymbol->getParameters().size(); k++)
     {
         std::string p = funcSymbol->getParameters()[k];
+        std::string pMod;
+
+        if (p.find(" :: ") != std::string::npos)
+        {
+            pMod = p.substr(0, p.find(" :: "));
+            p = p.substr(p.find(" :: ") + 4);
+        }
+
         if (p.substr(0, 7) == "BORROW.")
             p = p.substr(7);
 
-        arguments[k]->checkType(semanticsInfo, p, bundleName);
+        arguments[k]->checkType(semanticsInfo, p, pMod, bundleName);
         if (!canCoerce(arguments[k]->inferType(semanticsInfo, bundleName), p))
         {
-            if (arguments[k]->inferType(semanticsInfo, bundleName) == p)
+            std::string inferredType = arguments[k]->inferType(semanticsInfo, bundleName);
+            std::string inferredTypeMod;
+            if (inferredType.find(" :: ") != std::string::npos)
+            {
+                inferredTypeMod = inferredType.substr(0, inferredType.find(" :: "));
+                inferredType = inferredType.substr(inferredType.find(" :: ") + 4);
+            }
+
+            if (inferredType == p && inferredTypeMod == pMod)
                 result.push_back(0);
-            else if (canCoerceLossless(arguments[k]->inferType(semanticsInfo, bundleName), p))
+            else if (canCoerceLossless(inferredType, p))
                 result.push_back(1);
-            else if (canCoerceLossy(arguments[k]->inferType(semanticsInfo, bundleName), p))
+            else if (canCoerceLossy(inferredType, p))
                 result.push_back(2);
             else
                 result.push_back(-1);
@@ -341,7 +357,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
         }
     }
 }
-bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName)
+bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type, const std::string &typeMod, std::string bundleName)
 {
     argTypes = {};
 
@@ -350,6 +366,13 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
         if (arguments.size() == 1)
         {
             std::string argType = arguments[0]->inferType(semanticsInfo, bundleName);
+            std::string argTypeMod;
+            if (type.find(" :: ") != std::string::npos)
+            {
+                argTypeMod = type.substr(0, type.find(" :: "));
+                argType = argType.substr(argType.find(" :: ") + 4);
+            }
+
             if (name == "toChar")
                 if (argType == "INTTYPE")
                     returnType = "CHARTYPE";
@@ -372,7 +395,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
                     throwSemanticError(line, "'" + name + "' can't be used with type '" + getDataTypeStr(argType) + "'.");
 
             argTypes.push_back(argType);
-            arguments[0]->checkType(semanticsInfo, argType, bundleName);
+            arguments[0]->checkType(semanticsInfo, argType, argTypeMod, bundleName);
             return true;
         }
         else
@@ -407,7 +430,17 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
                 }
 
                 for (std::unique_ptr<Node> &arg : arguments)
-                    arg->checkType(semanticsInfo, arg->inferType(semanticsInfo, bundleName), bundleName);
+                {
+                    std::string argType = arg->inferType(semanticsInfo, bundleName);
+                    std::string argTypeMod;
+                    if (type.find(" :: ") != std::string::npos)
+                    {
+                        argTypeMod = type.substr(0, type.find(" :: "));
+                        argType = argType.substr(argType.find(" :: ") + 4);
+                    }
+
+                    arg->checkType(semanticsInfo, argType, argTypeMod, bundleName);
+                }
 
                 if (found)
                     return true;
@@ -470,7 +503,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
 }
 void CallExprNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
-    checkType(semanticsInfo, "", bundleName);
+    checkType(semanticsInfo, "", "", bundleName);
 }
 
 std::string CallExprNode::inferType(SemanticsInfo &semanticsInfo, std::string bundleName)
@@ -615,10 +648,10 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
     std::string callName = prefix + name;
 
     if (bundle == "self" && bundleName != "")
-        callName += "." + bundleName;
+        callName += ".bundle." + bundleName;
 
     if (bundle != "" && bundle != "self")
-        callName += "." + bundleType;
+        callName += ".bundle." + bundleType;
 
     for (int i = 0; i < argTypes.size(); i++)
         callName += "." + argTypes[i];
@@ -797,7 +830,7 @@ AssignNode::AssignNode(std::string name, std::string type, std::unique_ptr<Node>
     declared = true;
     if (type == "")
         declared = false;
-    this->identifier = std::make_unique<IdentifierNode>(IdentifierNode(name, type, line));
+    this->identifier = std::make_unique<IdentifierNode>(name, type, line);
     this->value = std::move(value);
     this->line = line;
 
@@ -873,15 +906,23 @@ void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
 
         if (identifier->getType() == "INFER")
         {
-            std::string t = value->inferType(semanticsInfo, bundleName);
-            identifier->setType(t);
-            value->checkType(semanticsInfo, identifier->getType(), bundleName);
-            std::unique_ptr<VarSymbol> varSymbol = std::make_unique<VarSymbol>(line, false, identifier->getName(), t);
+            std::string type = value->inferType(semanticsInfo, bundleName);
+            std::string typeMod;
+            if (type.find(" :: ") != std::string::npos)
+            {
+                typeMod = type.substr(0, type.find(" :: "));
+                type = type.substr(type.find(" :: ") + 4);
+            }
+
+            identifier->setType(type);
+            identifier->setTypeMod(typeMod);
+            value->checkType(semanticsInfo, identifier->getType(), identifier->getTypeMod(), bundleName);
+            std::unique_ptr<VarSymbol> varSymbol = std::make_unique<VarSymbol>(line, false, identifier->getName(), type, identifier->getTypeMod());
             semanticsInfo.addSymbol(semanticsInfo.getLatestVisibleScope(), std::move(varSymbol));
         }
-        else if (value->checkType(semanticsInfo, identifier->getType(), bundleName) || canCoerce(value->inferType(semanticsInfo, bundleName), identifier->getType()))
+        else if (value->checkType(semanticsInfo, identifier->getType(), identifier->getTypeMod(), bundleName) || canCoerce(value->inferType(semanticsInfo, bundleName), identifier->getType()))
         {
-            std::unique_ptr<VarSymbol> varSymbol = std::make_unique<VarSymbol>(line, false, identifier->getName(), identifier->getType());
+            std::unique_ptr<VarSymbol> varSymbol = std::make_unique<VarSymbol>(line, false, identifier->getName(), identifier->getType(), identifier->getTypeMod());
             semanticsInfo.addSymbol(semanticsInfo.getLatestVisibleScope(), std::move(varSymbol));
         }
         else
@@ -914,6 +955,7 @@ void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
                 }
                 else
                 {
+                    std::string bundleTypeMod;
                     bool found = false;
                     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
                     {
@@ -924,6 +966,7 @@ void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
                             {
                                 symbol->setUsed(true);
                                 bundleName = symbol->getDataType();
+                                bundleTypeMod = symbol->getDataTypeMod();
                                 found = true;
                             }
                         }
@@ -931,6 +974,38 @@ void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
 
                     if (!found)
                         throwSemanticError(line, "'" + identifier->getName() + "' hasn't been declared.");
+
+                    if (bundleTypeMod != "")
+                    {
+                        if (semanticsInfo.getPrefixSymbols().count(bundleTypeMod) == 0)
+                            throwSemanticError(line, "Module '" + bundleTypeMod + "' was not found.");
+
+                        auto &scope = semanticsInfo.getPrefixSymbols().at(bundleTypeMod).at("1");
+                        for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
+                        {
+                            if (symbol->getType() == "BUNDLE" && symbol->getName() == bundleName)
+                            {
+                                BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
+                                for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
+                                {
+                                    if (varSymbol->getType() == "VAR" && varSymbol->getName() == identifier->getName())
+                                    {
+                                        if (value->checkType(semanticsInfo, varSymbol->getDataType(), varSymbol->getDataTypeMod(), bundleName) || canCoerce(varSymbol->getDataType(), value->inferType(semanticsInfo, bundleName)))
+                                        {
+                                            identifier->setBundleType(bundleName);
+                                            identifier->setType(varSymbol->getDataType());
+                                            identifier->setTypeMod(varSymbol->getDataTypeMod());
+                                            return;
+                                        }
+                                        else
+                                            throwSemanticError(line, "'" + identifier->getName() + "' has already been declared with type '" + getDataTypeStr(varSymbol->getDataType()) + "' in bundle " + bundleName + ".");
+                                    }
+                                }
+                            }
+                        }
+
+                        throwSemanticError(line, "'" + identifier->getName() + "' isn't a variable in " + bundleName + ".");
+                    }
 
                     for (std::unique_ptr<Symbol> &symbol : semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]).getSymbols())
                     {
@@ -941,10 +1016,11 @@ void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
                             {
                                 if (varSymbol->getType() == "VAR" && varSymbol->getName() == identifier->getName())
                                 {
-                                    if (value->checkType(semanticsInfo, varSymbol->getDataType(), bundleName) || canCoerce(varSymbol->getDataType(), value->inferType(semanticsInfo, bundleName)))
+                                    if (value->checkType(semanticsInfo, varSymbol->getDataType(), varSymbol->getDataTypeMod(), bundleName) || canCoerce(varSymbol->getDataType(), value->inferType(semanticsInfo, bundleName)))
                                     {
                                         identifier->setBundleType(bundleName);
                                         identifier->setType(varSymbol->getDataType());
+                                        identifier->setTypeMod(varSymbol->getDataTypeMod());
                                         return;
                                     }
                                     else
@@ -954,7 +1030,7 @@ void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
                         }
                     }
 
-                    throwSemanticError(line, "'" + identifier->getName() + "' isn't a parameter in " + bundleName + ".");
+                    throwSemanticError(line, "'" + identifier->getName() + "' isn't a variable in " + bundleName + ".");
                 }
 
                 break;
@@ -965,7 +1041,7 @@ void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
             {
                 if (symbol->getType() == "VAR" && symbol->getName() == identifier->getName())
                 {
-                    if (value->checkType(semanticsInfo, symbol->getDataType(), bundleName) || canCoerce(symbol->getDataType(), value->inferType(semanticsInfo, bundleName)))
+                    if (value->checkType(semanticsInfo, symbol->getDataType(), symbol->getDataTypeMod(), bundleName) || canCoerce(symbol->getDataType(), value->inferType(semanticsInfo, bundleName)))
                     {
                         identifier->setType(symbol->getDataType());
                         return;
@@ -1007,13 +1083,18 @@ ReturnStmtNode::ReturnStmtNode(int line, std::unique_ptr<Node> identifier)
 {
     this->identifier = std::move(identifier);
     this->line = line;
+    this->returnType = std::make_unique<TypeNode>("", "");
 }
 ReturnStmtNode::~ReturnStmtNode()
 {
 }
 void ReturnStmtNode::setType(std::string type)
 {
-    this->returnType = type;
+    this->returnType->setType(type);
+}
+void ReturnStmtNode::setTypeMod(std::string typeMod)
+{
+    this->returnType->setMod(typeMod);
 }
 void ReturnStmtNode::setInFuncName(std::string funcName)
 {
@@ -1038,7 +1119,7 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
             if (bundleName.size() == 0)
                 throwSemanticError(line, "Self can't be returned outside of a bundle.");
 
-            if (bundleName != returnType)
+            if (bundleName != returnType->getType())
                 throwSemanticError(line, "Return statement doesn't return the required return type.");
 
             return;
@@ -1059,13 +1140,13 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
                     {
                         if (funcSymbol->getName() == funcName)
                         {
-                            if (identifier == nullptr && returnType != "void")
+                            if (identifier == nullptr && returnType->getType() != "void")
                                 throwSemanticError(line, "Return statement found without an identifier.");
 
-                            if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType, bundleName) && !canCoerce(identifier->inferType(semanticsInfo, bundleName), returnType))
+                            if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType->getType(), returnType->getMod(), bundleName) && !canCoerce(identifier->inferType(semanticsInfo, bundleName), returnType->getType()))
                                 throwSemanticError(line, "Return statement doesn't return the required return type.");
 
-                            if (returnType == "void" && identifier != nullptr)
+                            if (returnType->getType() == "void" && identifier != nullptr)
                                 throwSemanticError(line, "Return statement found in a function that doesn't have a return type.");
                         }
                     }
@@ -1078,13 +1159,13 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
             {
                 if (symbol->getType() == "FUNC" && symbol->getName() == funcName)
                 {
-                    if (identifier == nullptr && returnType != "void")
+                    if (identifier == nullptr && returnType->getType() != "void")
                         throwSemanticError(line, "Return statement found without an identifier.");
 
-                    if (returnType == "void" && identifier != nullptr)
+                    if (returnType->getType() == "void" && identifier != nullptr)
                         throwSemanticError(line, "Return statement found in a function that doesn't have a return type.");
 
-                    if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType, bundleName) && !canCoerce(identifier->inferType(semanticsInfo, bundleName), returnType))
+                    if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType->getType(), returnType->getMod(), bundleName) && !canCoerce(identifier->inferType(semanticsInfo, bundleName), returnType->getType()))
                         throwSemanticError(line, "Return statement doesn't return the required return type.");
                 }
             }
@@ -1094,7 +1175,8 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
 void ReturnStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
     bool isConstructor = (bundleName == this->inFuncName) && bundleName != "";
-    std::string type = mapTypeIR(returnType);
+    std::string type = returnType->getType();
+    std::string mappedIRType = mapTypeIR(type);
     std::vector<std::string> loadedVars;
 
     if (identifier != nullptr)
@@ -1104,34 +1186,34 @@ void ReturnStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, s
             if (self->getName() == "self")
             {
                 if (!isConstructor)
-                    ir += "call void @" + returnType + ".copy(ptr %self, ptr %sret)\n";
+                    ir += "call void @" + type + ".copy(ptr %self, ptr %sret)\n";
                 ir += "ret void\n";
                 return;
             }
         }
 
-        if (!isDataType(returnType))
+        if (!isDataType(returnType->getType()))
         {
             if (dynamic_cast<CallExprNode *>(identifier.get()))
-                identifier->storeValue(ir, returnType, ".return_" + std::to_string(llvmInfo.getCurrentTempVar()), "", llvmInfo, false, prefix, bundleName);
+                identifier->storeValue(ir, type, ".return_" + std::to_string(llvmInfo.getCurrentTempVar()), "", llvmInfo, false, prefix, bundleName);
 
             if (isConstructor)
-                ir += "call void @" + returnType + ".copy(ptr " + identifier->getPtrTempVariable(llvmInfo, false) + ", ptr %self)\n";
+                ir += "call void @" + returnType->getType() + ".copy(ptr " + identifier->getPtrTempVariable(llvmInfo, false) + ", ptr %self)\n";
             else
-                ir += "call void @" + returnType + ".copy(ptr " + identifier->getPtrTempVariable(llvmInfo, false) + ", ptr %sret)\n";
+                ir += "call void @" + returnType->getType() + ".copy(ptr " + identifier->getPtrTempVariable(llvmInfo, false) + ", ptr %sret)\n";
             ir += "ret void\n";
         }
         else
         {
             std::string loadTemp = std::to_string(llvmInfo.getNextTempVar());
-            ir += "%" + loadTemp + " = alloca " + mapTypeIR(returnType) + ", align " + mapNumBytesIR(returnType) + "\n";
+            ir += "%" + loadTemp + " = alloca " + mappedIRType + ", align " + mapNumBytesIR(returnType->getType()) + "\n";
             llvmInfo.addTempVar({".return_" + loadTemp, "ptr"});
 
-            identifier->loadVariables(ir, returnType, loadedVars, llvmInfo, false, prefix);
-            identifier->storeValue(ir, returnType, ".return_" + loadTemp, "", llvmInfo, false, prefix, bundleName);
+            identifier->loadVariables(ir, type, loadedVars, llvmInfo, false, prefix);
+            identifier->storeValue(ir, type, ".return_" + loadTemp, "", llvmInfo, false, prefix, bundleName);
 
-            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load " + type + ", ptr %" + loadTemp + ", align " + mapNumBytesIR(returnType) + "\n";
-            ir += "ret " + type + " %" + std::to_string(llvmInfo.getNextTempVar()) + "\n";
+            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load " + mappedIRType + ", ptr %" + loadTemp + ", align " + mapNumBytesIR(returnType->getType()) + "\n";
+            ir += "ret " + mappedIRType + " %" + std::to_string(llvmInfo.getNextTempVar()) + "\n";
 
             llvmInfo.addTempVar({".return_" + std::to_string(llvmInfo.getNextTempVar()), "ptr"});
         }

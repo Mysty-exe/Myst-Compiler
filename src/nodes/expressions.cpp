@@ -78,7 +78,7 @@ void BinaryExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string 
     left->lookForCallExprs(semanticsInfo, bundleName);
     right->lookForCallExprs(semanticsInfo, bundleName);
 }
-bool BinaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName)
+bool BinaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type, const std::string &typeMod, std::string bundleName)
 {
     std::string leftType = left->inferType(semanticsInfo, bundleName), rightType = right->inferType(semanticsInfo, bundleName);
     if ((op == "and" || op == "or" || op == "&&" || op == "||" || op == ">" || op == "<" || op == ">=" || op == "<=") && type != "BOOLTYPE")
@@ -104,13 +104,13 @@ bool BinaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
                 throwSemanticError(line, "Can't compare these two types with operator '" + op + "'.");
         }
 
-        right->checkType(semanticsInfo, right->inferType(semanticsInfo, bundleName), bundleName);
-        left->checkType(semanticsInfo, left->inferType(semanticsInfo, bundleName), bundleName);
+        right->checkType(semanticsInfo, right->inferType(semanticsInfo, bundleName), "", bundleName);
+        left->checkType(semanticsInfo, left->inferType(semanticsInfo, bundleName), "", bundleName);
     }
     else
     {
-        right->checkType(semanticsInfo, type, bundleName);
-        left->checkType(semanticsInfo, type, bundleName);
+        right->checkType(semanticsInfo, type, "", bundleName);
+        left->checkType(semanticsInfo, type, "", bundleName);
     }
 
     if (op == "and" || op == "or" || op == "&&" || op == "||" || op == ">" || op == "<" || op == ">=" || op == "<=" || op == "==" || op == "!=")
@@ -510,7 +510,7 @@ void UnaryExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string b
 {
     right->lookForCallExprs(semanticsInfo, bundleName);
 }
-bool UnaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName)
+bool UnaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type, const std::string &typeMod, std::string bundleName)
 {
     std::string rightType = right->inferType(semanticsInfo, bundleName);
     if (((op == "!" || op == "not") && type != "BOOLTYPE"))
@@ -535,7 +535,7 @@ bool UnaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &t
         return false;
     }
 
-    right->checkType(semanticsInfo, type, bundleName);
+    right->checkType(semanticsInfo, type, "", bundleName);
     this->operandType = right->inferType(semanticsInfo, bundleName);
     this->resultType = type;
 

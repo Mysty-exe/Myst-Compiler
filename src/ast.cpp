@@ -335,15 +335,12 @@ std::vector<std::vector<std::string>> AbstractSyntaxTree::getFunctionInformation
         throwSyntaxError(nameToken.getLineNumber(), "Unexpected identifier after 'func' found.");
 
     int arrowIndex = getTokenIndex(tokenLine, "ARROW");
-
-    if (arrowIndex != -1)
-    {
-        if (!isDataType(tokenLine[arrowIndex + 1].getToken()) && tokenLine[arrowIndex + 1].getToken() != "IDENTIFIER")
-            throwSyntaxError(tokenLine[arrowIndex + 1].getLineNumber(), "Unexpected idenifier '" + tokenLine[arrowIndex + 1].getValue() + "' used as the function return type.");
-        returnType = tokenLine[arrowIndex + 1].getValue();
-    }
-
     int colonIndex = getTokenIndex(tokenLine, "COLON", false);
+
+    if (arrowIndex != -1 && colonIndex != -1)
+        returnType = splitLine(tokenLine, arrowIndex + 1, colonIndex - 1);
+    else if (arrowIndex != -1 && colonIndex == -1)
+        returnType = splitLine(tokenLine, arrowIndex + 1, tokenLine.size() - 2);
 
     int startParams = 3 + accessMod;
 
@@ -368,7 +365,7 @@ std::vector<std::vector<std::string>> AbstractSyntaxTree::getFunctionInformation
         }
         else
         {
-            if (tokenLine[i].getToken() == "IDENTIFIER" || tokenLine[i].getToken() == "BORROW" || isDataType(tokenLine[i].getToken()))
+            if (tokenLine[i].getToken() == "IDENTIFIER" || tokenLine[i].getToken() == "BORROW" || tokenLine[i].getToken() == "DOUBLECOLON" || isDataType(tokenLine[i].getToken()))
                 currentParam.push_back(tokenLine[i].getValue());
             else
                 throwSyntaxError(tokenLine[arrowIndex + 1].getLineNumber(), "Unexpected idenifier '" + tokenLine[i].getValue() + "' used in the function parameters.");
@@ -1128,7 +1125,7 @@ std::unique_ptr<BlockNode> AbstractSyntaxTree::buildBlock(const std::vector<std:
             {
                 std::unique_ptr<Node> identifier;
                 if (getNumValidTokens(tokens[line]) == 2 && tokens[line][returnIndex + 1].getValue() == "self")
-                    identifier = std::make_unique<IdentifierNode>(IdentifierNode("self", "", line + 1));
+                    identifier = std::make_unique<IdentifierNode>("self", "", line + 1);
                 else
                     identifier = buildIdentifier(tokens[line], returnIndex + 1, tokens[line].size() - 2, inBundle);
 
