@@ -815,7 +815,7 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
                 if (symbol->getDataType() == type)
                 {
                     this->type->setType(symbol->getDataType());
-                    this->type->setMod(symbol->getDataTypeMod());
+                    this->type->setMod(typeMod);
                 }
 
                 return (symbol->getDataType() == type && symbol->getDataTypeMod() == typeMod);
@@ -912,8 +912,6 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
                     throwSemanticError(line, "'" + name + "' isn't a variable in " + bundleName + ".");
                 }
 
-                auto &scope = semanticsInfo.getPrefixSymbols().at(mod).at("1");
-
                 for (std::unique_ptr<Symbol> &symbol : semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]).getSymbols())
                 {
                     if (symbol->getType() == "BUNDLE" && symbol->getName() == bundleName)
@@ -976,10 +974,9 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string 
         {
             if (symbol->getType() == "VAR" && symbol->getName() == name && symbol->isExported())
             {
-                this->type->setMod(symbol->getDataType());
                 this->type->setType(symbol->getDataType());
 
-                std::string inferredType = ((symbol->getDataTypeMod() == "") ? "" : (symbol->getDataTypeMod() + " :: ")) + symbol->getDataType();
+                std::string inferredType = ((type->getMod() == "") ? "" : (type->getMod() + " :: ")) + symbol->getDataType();
                 return inferredType;
             }
         }

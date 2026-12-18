@@ -1,3 +1,4 @@
+bring container2 as A
 expose {Vector, Player}
 
 bundle Vector:
@@ -50,5 +51,15 @@ bundle Player:
     birthday():
         self.age += 1
 
-func sum(Vector vector) -> int:
-    return 3
+bundle Something:
+    int q, w
+    Something()
+
+
+func testing(A::Something test) -> Something:
+    print(test.a)
+    return test
+
+A::Something sum2 = A::Something()
+Something sum3 = Something()
+Something a = testing(sum2)

@@ -3,10 +3,11 @@
 CallExprNode::CallExprNode(std::string name, std::vector<std::unique_ptr<Node>> &arguments, int line)
 {
     this->name = name;
+    this->returnType = std::make_unique<TypeNode>("", "");
+    this->returnType->setType("void");
     this->arguments = std::move(arguments);
     this->line = line;
     modName = "";
-    returnType = "void";
     imported = false;
     isConstructor = false;
     callingMethod = false;
@@ -20,7 +21,7 @@ std::string CallExprNode::getName() const
 }
 std::string CallExprNode::getReturnType() const
 {
-    return returnType;
+    return returnType->getType();
 }
 std::string CallExprNode::getModName() const
 {
@@ -82,7 +83,7 @@ void CallExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string bu
             throwSemanticError(line, "Module '" + modName + "' was not found.");
 
         auto &scope = semanticsInfo.getPrefixSymbols().at(modName).at("1");
-        checkCallExprInScope(scope, semanticsInfo, returnType, funcSymbol, funcArgs, ambiguous, true, bundleName);
+        checkCallExprInScope(scope, semanticsInfo, returnType->getType(), returnType->getMod(), funcSymbol, funcArgs, ambiguous, true, bundleName);
 
         if (ambiguous)
             throwSemanticError(line, "Couldn't decide on the correct function signature to use, functions are ambiguous.");
@@ -99,7 +100,7 @@ void CallExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string bu
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
         auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
-        checkCallExprInScope(scope, semanticsInfo, returnType, funcSymbol, funcArgs, ambiguous, false, bundleName);
+        checkCallExprInScope(scope, semanticsInfo, returnType->getType(), returnType->getMod(), funcSymbol, funcArgs, ambiguous, false, bundleName);
     }
 
     if (ambiguous)
@@ -150,7 +151,7 @@ std::vector<int> CallExprNode::checkFuncArgs(SemanticsInfo &semanticsInfo, FuncS
         }
     }
 
-    this->returnType = funcSymbol->getDataType();
+    this->returnType->setType(funcSymbol->getDataType());
     funcSymbol->setUsed(true);
 
     return result;
@@ -199,7 +200,7 @@ bool CallExprNode::isAmbiguousFunc(std::vector<int> current, std::vector<int> ne
 
     return (!betterThanA && !betterThanB) || (betterThanA && betterThanB);
 }
-void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsInfo, std::string type, FuncSymbol *&funcSymbol, std::vector<int> &funcArgs, bool &ambiguous, bool importing, std::string bundleName)
+void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsInfo, std::string type, std::string typeMod, FuncSymbol *&funcSymbol, std::vector<int> &funcArgs, bool &ambiguous, bool importing, std::string bundleName)
 {
     if (bundle.size() > 0)
     {
@@ -220,7 +221,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
                         if (func->getType() == "FUNC" && func->getName() == name)
                         {
                             auto *derivedFuncSymbol = static_cast<FuncSymbol *>(func.get());
-                            if ((type == "" || func->getDataType() == type || canCoerce(func->getDataType(), type)) && arguments.size() == func->getNumParameters())
+                            if ((type == "" || func->getDataType() == type || func->getDataTypeMod() == typeMod || canCoerce(func->getDataType(), type)) && arguments.size() == func->getNumParameters())
                             {
                                 std::vector<int> next = checkFuncArgs(semanticsInfo, derivedFuncSymbol, bundleName);
                                 if (validFunc(next) && (betterFunc(funcArgs, next) || funcArgs.size() == 0))
@@ -237,6 +238,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
         }
         else
         {
+            std::string bundleTypeMod;
             bool found = false;
             for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
             {
@@ -248,6 +250,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
                         symbol->setUsed(true);
                         bundleName = symbol->getDataType();
                         bundleType = bundleName;
+                        bundleTypeMod = symbol->getDataTypeMod();
                         found = true;
                     }
                 }
@@ -255,6 +258,45 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
 
             if (!found)
                 throwSemanticError(line, "'" + bundle + "' hasn't been declared.");
+
+            if (bundleTypeMod != "")
+            {
+                if (semanticsInfo.getPrefixSymbols().count(bundleTypeMod) == 0)
+                    throwSemanticError(line, "Module '" + bundleTypeMod + "' was not found.");
+
+                auto &scope = semanticsInfo.getPrefixSymbols().at(bundleTypeMod).at("1");
+
+                for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
+                {
+                    if (symbol->getType() == "BUNDLE" && symbol->getName() == bundleName)
+                    {
+                        if (name == symbol->getName())
+                            isConstructor = true;
+
+                        BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
+                        for (std::unique_ptr<FuncSymbol> &func : bundleSymbol->getFunctions())
+                        {
+                            if (func->getType() == "FUNC" && func->getName() == name)
+                            {
+                                if (func->getAccessModifier() != "public")
+                                    throwSemanticError(line, "'" + name + "' isn't a public method in " + bundleName + ".");
+
+                                auto *derivedFuncSymbol = static_cast<FuncSymbol *>(func.get());
+                                if ((type == "" || func->getDataType() == type || func->getDataTypeMod() == typeMod || canCoerce(func->getDataType(), type)) && arguments.size() == func->getNumParameters())
+                                {
+                                    std::vector<int> next = checkFuncArgs(semanticsInfo, derivedFuncSymbol, bundleName);
+                                    if (validFunc(next) && (betterFunc(funcArgs, next) || funcArgs.size() == 0))
+                                    {
+                                        funcSymbol = derivedFuncSymbol;
+                                        funcArgs = next;
+                                    }
+                                }
+                            }
+                        }
+                        return;
+                    }
+                }
+            }
 
             auto &innerScope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]);
             for (std::unique_ptr<Symbol> &symbol : innerScope.getSymbols())
@@ -273,7 +315,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
                                 throwSemanticError(line, "'" + name + "' isn't a public method in " + bundleName + ".");
 
                             auto *derivedFuncSymbol = static_cast<FuncSymbol *>(func.get());
-                            if ((type == "" || func->getDataType() == type || canCoerce(func->getDataType(), type)) && arguments.size() == func->getNumParameters())
+                            if ((type == "" || func->getDataType() == type || func->getDataTypeMod() == typeMod || canCoerce(func->getDataType(), type)) && arguments.size() == func->getNumParameters())
                             {
                                 std::vector<int> next = checkFuncArgs(semanticsInfo, derivedFuncSymbol, bundleName);
                                 if (validFunc(next) && (betterFunc(funcArgs, next) || funcArgs.size() == 0))
@@ -304,7 +346,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
             for (std::unique_ptr<FuncSymbol> &func : derivedSymbol->getFunctions())
             {
                 auto *derivedFuncSymbol = static_cast<FuncSymbol *>(func.get());
-                if (func->getName() == name && (type == "" || func->getDataType() == type || canCoerce(func->getDataType(), type)) && arguments.size() == func->getNumParameters())
+                if (func->getName() == name && (type == "" || func->getDataType() == type || func->getDataTypeMod() == typeMod || canCoerce(func->getDataType(), type)) && arguments.size() == func->getNumParameters())
                 {
                     if (func->getAccessModifier() != "public")
                         throwSemanticError(line, "'" + name + "' isn't a public method in " + name + ".");
@@ -339,7 +381,7 @@ void CallExprNode::checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsIn
         if (symbol->getType() == "FUNC" && symbol->getName() == name)
         {
             auto *derivedSymbol = static_cast<FuncSymbol *>(symbol.get());
-            if ((type == "" || symbol->getDataType() == type || canCoerce(symbol->getDataType(), type)) && arguments.size() == derivedSymbol->getNumParameters())
+            if ((type == "" || symbol->getDataType() == type || symbol->getDataTypeMod() == typeMod || canCoerce(symbol->getDataType(), type)) && arguments.size() == derivedSymbol->getNumParameters())
             {
                 std::vector<int> next = checkFuncArgs(semanticsInfo, derivedSymbol, bundleName);
                 if (next.size() > 0 && isAmbiguousFunc(funcArgs, next))
@@ -375,22 +417,22 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
 
             if (name == "toChar")
                 if (argType == "INTTYPE")
-                    returnType = "CHARTYPE";
+                    returnType->setType("CHARTYPE");
                 else
                     throwSemanticError(line, "'" + name + "' can't be used with type '" + getDataTypeStr(argType) + "'.");
             if (name == "toBool")
                 if (argType == "INTTYPE")
-                    returnType = "BOOLTYPE";
+                    returnType->setType("BOOLTYPE");
                 else
                     throwSemanticError(line, "'" + name + "' can't be used with type '" + getDataTypeStr(argType) + "'.");
             if (name == "toInt")
                 if (argType == "DECIMALTYPE" || argType == "CHARTYPE" || argType == "BOOLTYPE")
-                    returnType = "INTTYPE";
+                    returnType->setType("INTTYPE");
                 else
                     throwSemanticError(line, "'" + name + "' can't be used with type '" + getDataTypeStr(argType) + "'.");
             if (name == "toDecimal")
                 if (argType == "INTTYPE")
-                    returnType = "DECIMALTYPE";
+                    returnType->setType("DECIMALTYPE");
                 else
                     throwSemanticError(line, "'" + name + "' can't be used with type '" + getDataTypeStr(argType) + "'.");
 
@@ -405,7 +447,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
     bool found = true;
     if (name == "print" || name == "input" || name == "exit")
     {
-        this->returnType = "void";
+        this->returnType->setType("void");
 
         for (int i = 0; i < Token::builtInFunctions.size(); i++)
         {
@@ -420,7 +462,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
                 for (int j = 1; j < Token::builtInFunctions[i].size(); j++)
                 {
                     std::string currentType = arguments[j - 1]->inferType(semanticsInfo, bundleName);
-                    if ((Token::builtInFunctions[i][j] == "infer" || Token::builtInFunctions[i][j] == currentType))
+                    if (((Token::builtInFunctions[i][j] == "infer" && isDataType(currentType)) || Token::builtInFunctions[i][j] == currentType))
                     {
                         argTypes.push_back(currentType);
                         continue;
@@ -460,7 +502,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
             throwSemanticError(line, "Module '" + modName + "' was not found.");
 
         auto &scope = semanticsInfo.getPrefixSymbols().at(modName).at("1");
-        checkCallExprInScope(scope, semanticsInfo, type, funcSymbol, funcArgs, ambiguous, true, bundleName);
+        checkCallExprInScope(scope, semanticsInfo, type, typeMod, funcSymbol, funcArgs, ambiguous, true, bundleName);
 
         if (ambiguous)
             throwSemanticError(line, "Couldn't decide on the correct function signature to use, functions are ambiguous.");
@@ -482,7 +524,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
         auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
-        checkCallExprInScope(scope, semanticsInfo, type, funcSymbol, funcArgs, ambiguous, false, bundleName);
+        checkCallExprInScope(scope, semanticsInfo, type, typeMod, funcSymbol, funcArgs, ambiguous, false, bundleName);
     }
 
     if (ambiguous)
@@ -529,7 +571,7 @@ std::string CallExprNode::inferType(SemanticsInfo &semanticsInfo, std::string bu
             throwSemanticError(line, "Module '" + modName + "' was not found.");
 
         auto &scope = semanticsInfo.getPrefixSymbols().at(modName).at("1");
-        checkCallExprInScope(scope, semanticsInfo, "", funcSymbol, funcArgs, ambiguous, true, bundleName);
+        checkCallExprInScope(scope, semanticsInfo, "", "", funcSymbol, funcArgs, ambiguous, true, bundleName);
 
         if (ambiguous)
             throwSemanticError(line, "Couldn't decide on the correct function signature to use, functions are ambiguous.");
@@ -543,7 +585,7 @@ std::string CallExprNode::inferType(SemanticsInfo &semanticsInfo, std::string bu
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
         auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
-        checkCallExprInScope(scope, semanticsInfo, "", funcSymbol, funcArgs, ambiguous, false, bundleName);
+        checkCallExprInScope(scope, semanticsInfo, "", "", funcSymbol, funcArgs, ambiguous, false, bundleName);
     }
 
     if (ambiguous)
@@ -558,18 +600,18 @@ void CallExprNode::storeValue(std::string &ir, std::string &newType, const std::
 {
     mapToIR(ir, llvmInfo, global, prefix, bundleName);
 
-    if (!isDataType(returnType))
+    if (!isDataType(returnType->getType()))
         return;
 
     if (imported)
         prefix = "." + llvmInfo.getImportName(modName) + ".";
 
     std::string tempVarName = std::to_string(llvmInfo.getCurrentTempVar());
-    std::string llvmType = (returnType != newType) ? newType : returnType;
+    std::string llvmType = (returnType->getType() != newType) ? newType : returnType->getType();
 
-    if (returnType != newType)
+    if (returnType->getType() != newType)
     {
-        coerceValue(ir, llvmInfo, name, tempVarName, std::to_string(llvmInfo.getCurrentTempVar()), returnType, newType);
+        coerceValue(ir, llvmInfo, name, tempVarName, std::to_string(llvmInfo.getCurrentTempVar()), returnType->getType(), newType);
     }
 
     if (global)
@@ -636,9 +678,9 @@ std::string CallExprNode::getPtrTempVariable(LLVMInfo &llvmInfo, bool global)
 }
 void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
-    if (!isDataType(returnType) && returnType != "void" && inAssignment == "")
+    if (!isDataType(returnType->getType()) && returnType->getType() != "void" && inAssignment == "")
     {
-        ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(returnType) + ", align " + mapNumBytesIR(returnType) + "\n";
+        ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(returnType->getType()) + ", align " + mapNumBytesIR(returnType->getType()) + "\n";
         llvmInfo.addTempVar({name, bundle + "ptr"});
     }
 
@@ -703,7 +745,8 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
             {
                 if (dynamic_cast<CallExprNode *>(arguments[i].get()))
                 {
-                    arguments[i]->storeValue(ir, returnType, ".return_" + std::to_string(llvmInfo.getCurrentTempVar()), "", llvmInfo, false, prefix, bundleName);
+                    std::string type = returnType->getType();
+                    arguments[i]->storeValue(ir, type, ".return_" + std::to_string(llvmInfo.getCurrentTempVar()), "", llvmInfo, false, prefix, bundleName);
                     args.push_back(arguments[i]->getPtrTempVariable(llvmInfo, false));
                 }
                 else
@@ -773,11 +816,11 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
     else
     {
         std::string copy;
-        if (!isDataType(returnType) && returnType != "void" && !isConstructor)
+        if (!isDataType(returnType->getType()) && returnType->getType() != "void" && !isConstructor)
         {
             if (inAssignment == "")
             {
-                ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca %" + returnType + ", align 8\n";
+                ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca %" + returnType->getType() + ", align 8\n";
                 copy = "%" + std::to_string(llvmInfo.getNextTempVar());
                 llvmInfo.addTempVar({copy, "ptr"});
             }
@@ -785,13 +828,13 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
                 copy = getPtrTempVariableFromName(llvmInfo, inAssignment);
         }
 
-        if (returnType != "void" && isDataType(returnType))
+        if (returnType->getType() != "void" && isDataType(returnType->getType()))
         {
-            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = call " + mapTypeIR(returnType) + " @" + callName + "(";
+            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = call " + mapTypeIR(returnType->getType()) + " @" + callName + "(";
             llvmInfo.addTempVar({name, bundle + "ptr"});
         }
         else
-            ir += "call " + ((isDataType(returnType)) ? mapTypeIR(returnType) : "void") + " @" + callName + "(";
+            ir += "call " + ((isDataType(returnType->getType())) ? mapTypeIR(returnType->getType()) : "void") + " @" + callName + "(";
 
         if (copy.size() > 0)
             ir += "ptr " + copy + ((args.size() > 0 || (bundle == "self" || callingMethod)) ? ", " : "");

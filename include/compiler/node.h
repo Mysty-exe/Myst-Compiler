@@ -338,13 +338,14 @@ public:
 struct CallExprNode : Node
 {
 private:
-    std::string name, returnType, modName, bundle, bundleType, inAssignment;
+    std::unique_ptr<TypeNode> returnType;
+    std::string name, modName, bundle, bundleType, inAssignment;
     std::vector<std::string> argTypes;
     std::vector<std::unique_ptr<Node>> arguments;
     bool imported, isConstructor, callingMethod;
 
     std::vector<int> checkFuncArgs(SemanticsInfo &semanticsInfo, FuncSymbol *&funcSymbol, std::string bundleName);
-    void checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsInfo, std::string type, FuncSymbol *&funcSymbol, std::vector<int> &funcArgs, bool &ambiguous, bool importing, std::string bundleName);
+    void checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsInfo, std::string type, std::string typeMod, FuncSymbol *&funcSymbol, std::vector<int> &funcArgs, bool &ambiguous, bool importing, std::string bundleName);
     bool validFunc(std::vector<int> current);
     bool betterFunc(std::vector<int> current, std::vector<int> next);
     bool isAmbiguousFunc(std::vector<int> current, std::vector<int> next);

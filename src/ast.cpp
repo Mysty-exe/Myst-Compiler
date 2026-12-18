@@ -995,8 +995,18 @@ std::vector<std::unique_ptr<Node>> AbstractSyntaxTree::buildBundle(const std::st
 
         if (isDataType(getNthToken(tokens[line], start).getToken()) || getNthToken(tokens[line], start).getToken() == "IDENTIFIER")
         {
-            std::string type = getNthToken(tokens[line], start).getValue();
+            std::string type, typeMod;
+            if (getNthToken(tokens[line], start + 1).getToken() == "DOUBLECOLON")
+            {
+                type = getNthToken(tokens[line], start + 2).getValue();
+                typeMod = getNthToken(tokens[line], start).getValue();
+                start += 2;
+            }
+            else
+                type = getNthToken(tokens[line], start).getValue();
+
             bool onComma = false;
+
             for (int token = currentIndent + start; token < tokens[line].size(); token++)
             {
                 if (tokens[line][token].getToken() == "INDENT")
@@ -1018,7 +1028,7 @@ std::vector<std::unique_ptr<Node>> AbstractSyntaxTree::buildBundle(const std::st
                         if (tokens[line][token].getValue() == "self")
                             throwSyntaxError(line + 1, "'self' can't be used as an identifier name.");
 
-                        body.push_back(std::make_unique<IdentifierNode>(tokens[line][token].getValue(), type, line + 1, accessModifier));
+                        body.push_back(std::make_unique<IdentifierNode>(tokens[line][token].getValue(), (typeMod == "") ? type : typeMod + " :: " + type, line + 1, accessModifier));
                         onComma = true;
                     }
                 }
