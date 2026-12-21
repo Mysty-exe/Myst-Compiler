@@ -648,35 +648,74 @@ void ImportNode::print(int depth) const
     std::cout << depthTabs << "\tModule Name: " << moduleName << std::endl;
 }
 
+TypeNode::TypeNode()
+{
+}
+
+TypeNode::~TypeNode()
+{
+}
+
+std::string TypeNode::getType() const
+{
+    return this->type;
+}
+
+void TypeNode::setType(std::string type)
+{
+    this->type = type;
+}
+
+std::string TypeNode::getModuleAlias() const
+{
+    return this->moduleAlias;
+}
+
+void TypeNode::setModuleAlias(std::string moduleAlias)
+{
+    this->moduleAlias = moduleAlias;
+}
+
+void TypeNode::print(int depth) const
+{
+    std::string depthTabs = repeat_string("\t", depth);
+    std::cout << depthTabs << "Type: " + type << std::endl;
+}
+
 IdentifierNode::IdentifierNode(std::string name, int line, std::string accessMod)
 {
     this->name = name;
+    this->type = std::make_unique<TypeNode>();
     this->line = line;
     this->accessModifier = accessMod;
-    this->type = "";
     imported = false;
-    modName = "";
 }
 IdentifierNode::IdentifierNode(std::string name, std::string type, int line, std::string accessMod)
 {
     this->name = name;
+    this->type = std::make_unique<TypeNode>();
     this->line = line;
     this->accessModifier = accessMod;
     imported = false;
-    modName = "";
+
+    if (type.find(" :: ") != std::string::npos)
+    {
+        this->type->setModuleAlias(type.substr(0, type.find(" :: ")));
+        type = type.substr(type.find(" :: ") + 4);
+    }
 
     if (type == "char")
-        this->type = "CHARTYPE";
+        type = "CHARTYPE";
     else if (type == "int")
-        this->type = "INTTYPE";
+        type = "INTTYPE";
     else if (type == "decimal")
-        this->type = "DECIMALTYPE";
+        type = "DECIMALTYPE";
     else if (type == "bool")
-        this->type = "BOOLTYPE";
+        type = "BOOLTYPE";
     else if (type == "infer")
-        this->type = "INFER";
-    else
-        this->type = type;
+        type = "INFER";
+
+    this->type->setType(type);
 }
 IdentifierNode::~IdentifierNode()
 {
@@ -687,7 +726,7 @@ std::string IdentifierNode::getName() const
 }
 std::string IdentifierNode::getType() const
 {
-    return type;
+    return type->getType();
 }
 std::string IdentifierNode::getAccessModifier() const
 {
@@ -699,7 +738,7 @@ void IdentifierNode::setName(std::string name)
 }
 void IdentifierNode::setType(std::string type)
 {
-    this->type = type;
+    this->type->setType(type);
 }
 std::string IdentifierNode::getBundle()
 {
@@ -717,32 +756,32 @@ void IdentifierNode::setBundleType(std::string bundleType)
 {
     this->bundleType = bundleType;
 }
-std::string IdentifierNode::getModName() const
+std::string IdentifierNode::getModuleAlias() const
 {
-    return modName;
+    return this->type->getModuleAlias();
 }
 bool IdentifierNode::isImported()
 {
     return imported;
 }
-void IdentifierNode::setImported(std::string modName)
+void IdentifierNode::setImported(std::string moduleAlias)
 {
     imported = true;
-    this->modName = modName;
+    this->type->setModuleAlias(moduleAlias);
 }
 void IdentifierNode::print(int depth) const
 {
     std::string depthTabs = repeat_string("\t", depth);
     if (imported)
     {
-        std::cout << depthTabs << "Imported IdentifierNode: " << getDataTypeStr(type) << " " << name << std::endl;
+        std::cout << depthTabs << "Imported IdentifierNode: " << getDataTypeStr(type->getType()) << " " << name << std::endl;
         if (bundle.size() > 0)
             std::cout << depthTabs << "\tFrom Bundle: " + bundle << std::endl;
-        std::cout << depthTabs << "\tFrom Module: " + modName << std::endl;
+        std::cout << depthTabs << "\tFrom Module: " + type->getModuleAlias() << std::endl;
     }
     else
     {
-        std::cout << depthTabs << "IdentifierNode: " << getDataTypeStr(type) << " " << name << std::endl;
+        std::cout << depthTabs << "IdentifierNode: " << getDataTypeStr(type->getType()) << " " << name << std::endl;
         if (bundle.size() > 0)
             std::cout << depthTabs << "\tFrom Bundle: " + bundle << std::endl;
     }
@@ -751,22 +790,22 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
 {
     if (imported)
     {
-        if (semanticsInfo.getPrefixSymbols().count(modName) == 0)
-            throwSemanticError(line, "Module '" + modName + "' was not found.");
+        if (semanticsInfo.getPrefixSymbols().count(this->type->getModuleAlias()) == 0)
+            throwSemanticError(line, "Module '" + this->type->getModuleAlias() + "' was not found.");
 
-        auto &scope = semanticsInfo.getPrefixSymbols().at(modName).at("1");
+        auto &scope = semanticsInfo.getPrefixSymbols().at(this->type->getModuleAlias()).at("1");
         for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
         {
             if (symbol->getType() == "VAR" && symbol->getName() == name && symbol->isExported())
             {
                 if (symbol->getDataType() == type)
-                    this->type = symbol->getDataType();
+                    this->type->setType(symbol->getDataType());
 
                 return (symbol->getDataType() == type);
             }
         }
 
-        throwSemanticError(line, "'" + name + "' was not found in Module '" + modName + "'.");
+        throwSemanticError(line, "'" + name + "' was not found in Module '" + this->type->getModuleAlias() + "'.");
         return false;
     }
 
@@ -787,7 +826,7 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
                             if (varSymbol->getType() == "VAR" && varSymbol->getName() == name)
                             {
                                 if (varSymbol->getDataType() == type)
-                                    this->type = varSymbol->getDataType();
+                                    this->type->setType(varSymbol->getDataType());
 
                                 bundleType = bundleName;
                                 return (varSymbol->getDataType() == type);
@@ -830,7 +869,7 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
                                     throwSemanticError(line, "'" + name + "' isn't a public variable in " + bundleName + ".");
 
                                 if (varSymbol->getDataType() == type)
-                                    this->type = varSymbol->getDataType();
+                                    this->type->setType(varSymbol->getDataType());
 
                                 return (varSymbol->getDataType() == type);
                             }
@@ -851,7 +890,7 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
             {
                 symbol->setUsed(true);
                 if (symbol->getDataType() == type)
-                    this->type = symbol->getDataType();
+                    this->type->setType(symbol->getDataType());
 
                 return (symbol->getDataType() == type);
             }
@@ -865,20 +904,20 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string 
 {
     if (imported)
     {
-        if (semanticsInfo.getPrefixSymbols().count(modName) == 0)
-            throwSemanticError(line, "Module '" + modName + "' was not found.");
+        if (semanticsInfo.getPrefixSymbols().count(this->type->getModuleAlias()) == 0)
+            throwSemanticError(line, "Module '" + this->type->getModuleAlias() + "' was not found.");
 
-        auto &scope = semanticsInfo.getPrefixSymbols().at(modName).at("1");
+        auto &scope = semanticsInfo.getPrefixSymbols().at(this->type->getModuleAlias()).at("1");
         for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
         {
             if (symbol->getType() == "VAR" && symbol->getName() == name && symbol->isExported())
             {
-                this->type = symbol->getDataType();
+                this->type->setType(symbol->getDataType());
                 return symbol->getDataType();
             }
         }
 
-        throwSemanticError(line, "'" + name + "' was not found in Module '" + modName + "'.");
+        throwSemanticError(line, "'" + name + "' was not found in Module '" + this->type->getModuleAlias() + "'.");
         return "";
     }
 
@@ -898,7 +937,7 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string 
                         {
                             if (varSymbol->getType() == "VAR" && varSymbol->getName() == name)
                             {
-                                this->type = varSymbol->getDataType();
+                                this->type->setType(varSymbol->getDataType());
                                 bundleType = bundleName;
                                 return varSymbol->getDataType();
                             }
@@ -942,8 +981,8 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string 
                                     throwSemanticError(line, "'" + name + "' isn't a public variable in " + bundleName + ".");
 
                                 bundleType = bundleName;
-                                if (varSymbol->getDataType() == type)
-                                    this->type = varSymbol->getDataType();
+                                if (varSymbol->getDataType() == type->getType())
+                                    this->type->setType(varSymbol->getDataType());
 
                                 return varSymbol->getDataType();
                             }
@@ -961,7 +1000,7 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string 
             if (symbol->getType() == "VAR" && symbol->getName() == name)
             {
                 symbol->setUsed(true);
-                this->type = symbol->getDataType();
+                this->type->setType(symbol->getDataType());
                 return symbol->getDataType();
             }
         }
@@ -976,7 +1015,7 @@ void IdentifierNode::loadVariables(std::string &ir, std::string &newType, std::v
         return;
 
     if (imported)
-        prefix = "." + llvmInfo.getImportName(modName) + ".";
+        prefix = "." + llvmInfo.getImportName(this->type->getModuleAlias()) + ".";
 
     std::string tempVarName = std::to_string(llvmInfo.getNextTempVar());
     if (global)
@@ -984,19 +1023,19 @@ void IdentifierNode::loadVariables(std::string &ir, std::string &newType, std::v
         if (bundle.size() == 0)
         {
             llvmInfo.addTempVar({name, bundle + "val"});
-            ir += "%" + tempVarName + " = load " + mapTypeIR(type) + ", ptr @" + prefix + name + ", align " + mapNumBytesIR(type) + "\n";
+            ir += "%" + tempVarName + " = load " + mapTypeIR(type->getType()) + ", ptr @" + prefix + name + ", align " + mapNumBytesIR(type->getType()) + "\n";
         }
         else
         {
             ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %" + bundleType + ", ptr @" + prefix + bundle + ", i32 0, i32 " + std::to_string(llvmInfo.getBundleIndex(prefix + bundleType, name)) + "\n";
             llvmInfo.addTempVar({name, bundle + "ptr"});
 
-            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load " + mapTypeIR(type) + ", ptr %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", align " + mapNumBytesIR(type) + "\n";
+            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load " + mapTypeIR(type->getType()) + ", ptr %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", align " + mapNumBytesIR(type->getType()) + "\n";
             llvmInfo.addTempVar({name, bundle + "val"});
         }
 
-        if (type != newType)
-            coerceValue(ir, llvmInfo, name, std::to_string(llvmInfo.getNextTempVar()), tempVarName, type, newType);
+        if (type->getType() != newType)
+            coerceValue(ir, llvmInfo, name, std::to_string(llvmInfo.getNextTempVar()), tempVarName, type->getType(), newType);
 
         loadedVars.push_back(name);
         return;
@@ -1019,19 +1058,19 @@ void IdentifierNode::loadVariables(std::string &ir, std::string &newType, std::v
                 if (bundle == "" || bundle == "self")
                 {
                     llvmInfo.addTempVar({name, bundle + "val"});
-                    ir += "%" + tempVarName + " = load " + mapTypeIR(type) + ", ptr %" + std::to_string(j + 1) + ", align " + mapNumBytesIR(type) + "\n";
+                    ir += "%" + tempVarName + " = load " + mapTypeIR(type->getType()) + ", ptr %" + std::to_string(j + 1) + ", align " + mapNumBytesIR(type->getType()) + "\n";
                 }
                 else
                 {
                     ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = getelementptr inbounds %" + bundleType + ", ptr %" + std::to_string(j + 1) + ", i32 0, i32 " + std::to_string(llvmInfo.getBundleIndex(prefix + bundleType, name)) + "\n";
                     llvmInfo.addTempVar({name, bundle + "ptr"});
 
-                    ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load " + mapTypeIR(type) + ", ptr %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", align " + mapNumBytesIR(type) + "\n";
+                    ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load " + mapTypeIR(type->getType()) + ", ptr %" + std::to_string(llvmInfo.getCurrentTempVar()) + ", align " + mapNumBytesIR(type->getType()) + "\n";
                     llvmInfo.addTempVar({name, bundle + "val"});
                 }
 
-                if (type != newType)
-                    coerceValue(ir, llvmInfo, name, std::to_string(llvmInfo.getNextTempVar()), tempVarName, type, newType);
+                if (type->getType() != newType)
+                    coerceValue(ir, llvmInfo, name, std::to_string(llvmInfo.getNextTempVar()), tempVarName, type->getType(), newType);
 
                 break;
             }
@@ -1044,9 +1083,9 @@ void IdentifierNode::loadVariables(std::string &ir, std::string &newType, std::v
     if (globalVar)
     {
         llvmInfo.addTempVar({name, bundle + "val"});
-        ir += "%" + tempVarName + " = load " + mapTypeIR(type) + ", ptr @" + prefix + name + ", align " + mapNumBytesIR(type) + "\n";
-        if (type != newType)
-            coerceValue(ir, llvmInfo, name, std::to_string(llvmInfo.getNextTempVar()), tempVarName, type, newType);
+        ir += "%" + tempVarName + " = load " + mapTypeIR(type->getType()) + ", ptr @" + prefix + name + ", align " + mapNumBytesIR(type->getType()) + "\n";
+        if (type->getType() != newType)
+            coerceValue(ir, llvmInfo, name, std::to_string(llvmInfo.getNextTempVar()), tempVarName, type->getType(), newType);
     }
 
     loadedVars.push_back(name);
@@ -1055,12 +1094,12 @@ void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std
 {
     global = (bundlePrefix.size() != 0) ? false : global;
     std::string tempVarName = std::to_string(llvmInfo.getCurrentTempVar());
-    std::string llvmType = (type != newType) ? newType : type;
+    std::string llvmType = (type->getType() != newType) ? newType : type->getType();
 
     if (global)
     {
-        if (!isDataType(type))
-            ir += "call void @" + type + ".copy(ptr " + getPtrTempVariable(llvmInfo, global) + ", ptr @" + prefix + assignmentName + ")\n";
+        if (!isDataType(type->getType()))
+            ir += "call void @" + type->getType() + ".copy(ptr " + getPtrTempVariable(llvmInfo, global) + ", ptr @" + prefix + assignmentName + ")\n";
         else
             ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + prefix + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
         return;
@@ -1081,8 +1120,8 @@ void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std
             if (tempVarMap[i][j].size() == 2 && ((bundlePrefix == "" && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "ptr") || (tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == bundlePrefix + "ptr") || (bundlePrefix == "self" && tempVarMap[i][j][0] == assignmentName && tempVarMap[i][j][1] == "selfptr")))
             {
                 globalVar = false;
-                if (!isDataType(type))
-                    ir += "call void @" + type + ".copy(ptr " + getPtrTempVariable(llvmInfo, global) + ", ptr %" + std::to_string(j + 1) + ")\n";
+                if (!isDataType(type->getType()))
+                    ir += "call void @" + type->getType() + ".copy(ptr " + getPtrTempVariable(llvmInfo, global) + ", ptr %" + std::to_string(j + 1) + ")\n";
                 else
                     ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr %" + std::to_string(j + 1) + ", align " + mapNumBytesIR(llvmType) + "\n";
                 break;
@@ -1095,8 +1134,8 @@ void IdentifierNode::storeValue(std::string &ir, std::string &newType, const std
 
     if (globalVar)
     {
-        if (!isDataType(type))
-            ir += "call void @" + type + ".copy(ptr " + getPtrTempVariable(llvmInfo, global) + ", ptr @" + prefix + assignmentName + ")\n";
+        if (!isDataType(type->getType()))
+            ir += "call void @" + type->getType() + ".copy(ptr " + getPtrTempVariable(llvmInfo, global) + ", ptr @" + prefix + assignmentName + ")\n";
         else
             ir += "store " + mapTypeIR(llvmType) + " %" + tempVarName + ", ptr @" + prefix + assignmentName + ", align " + mapNumBytesIR(llvmType) + "\n";
     }
@@ -1130,7 +1169,7 @@ std::string IdentifierNode::getPtrTempVariable(LLVMInfo &llvmInfo, bool global)
 void IdentifierNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
     if (imported)
-        prefix = "." + llvmInfo.getImportName(modName) + ".";
+        prefix = "." + llvmInfo.getImportName(type->getModuleAlias()) + ".";
 
     ir += prefix + name;
 }

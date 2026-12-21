@@ -5,8 +5,8 @@ CallExprNode::CallExprNode(std::string name, std::vector<std::unique_ptr<Node>> 
     this->name = name;
     this->arguments = std::move(arguments);
     this->line = line;
-    modName = "";
-    returnType = "void";
+    this->returnType = std::make_unique<TypeNode>();
+    this->returnType->setType("void");
     imported = false;
     isConstructor = false;
     callingMethod = false;
@@ -20,11 +20,11 @@ std::string CallExprNode::getName() const
 }
 std::string CallExprNode::getReturnType() const
 {
-    return returnType;
+    return returnType->getType();
 }
 std::string CallExprNode::getModName() const
 {
-    return modName;
+    return returnType->getModuleAlias();
 }
 std::string CallExprNode::getBundle() const
 {
@@ -42,10 +42,10 @@ void CallExprNode::setAssignmentName(std::string inAssignment)
 {
     this->inAssignment = inAssignment;
 }
-void CallExprNode::setImported(std::string modName)
+void CallExprNode::setImported(std::string moduleAlias)
 {
     imported = true;
-    this->modName = modName;
+    this->moduleAlias = moduleAlias;
 }
 bool CallExprNode::isCallingMethod() const
 {
@@ -57,7 +57,7 @@ void CallExprNode::print(int depth) const
     if (imported)
     {
         std::cout << depthTabs << "Imported CallExpressionNode: " << name << std::endl;
-        std::cout << depthTabs << "\tFrom Module: " + modName << std::endl;
+        std::cout << depthTabs << "\tFrom Module: " + moduleAlias << std::endl;
     }
     else
         std::cout << depthTabs << "CallExpressionNode: " << name << std::endl;
@@ -78,17 +78,17 @@ void CallExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string bu
 
     if (imported)
     {
-        if (semanticsInfo.getPrefixSymbols().count(modName) == 0)
-            throwSemanticError(line, "Module '" + modName + "' was not found.");
+        if (semanticsInfo.getPrefixSymbols().count(moduleAlias) == 0)
+            throwSemanticError(line, "Module '" + moduleAlias + "' was not found.");
 
-        auto &scope = semanticsInfo.getPrefixSymbols().at(modName).at("1");
-        checkCallExprInScope(scope, semanticsInfo, returnType, funcSymbol, funcArgs, ambiguous, true, bundleName);
+        auto &scope = semanticsInfo.getPrefixSymbols().at(moduleAlias).at("1");
+        checkCallExprInScope(scope, semanticsInfo, returnType->getType(), funcSymbol, funcArgs, ambiguous, true, bundleName);
 
         if (ambiguous)
             throwSemanticError(line, "Couldn't decide on the correct function signature to use, functions are ambiguous.");
 
         if (funcSymbol == nullptr)
-            throwSemanticError(line, "Couldn't find proper function signature for '" + name + "' call expression in Module '" + modName + "'.");
+            throwSemanticError(line, "Couldn't find proper function signature for '" + name + "' call expression in Module '" + moduleAlias + "'.");
 
         for (int i = 0; i < funcSymbol->getNumParameters(); i++)
             this->argTypes.push_back(funcSymbol->getParameters()[i]);
@@ -99,7 +99,7 @@ void CallExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string bu
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
         auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
-        checkCallExprInScope(scope, semanticsInfo, returnType, funcSymbol, funcArgs, ambiguous, false, bundleName);
+        checkCallExprInScope(scope, semanticsInfo, returnType->getType(), funcSymbol, funcArgs, ambiguous, false, bundleName);
     }
 
     if (ambiguous)
@@ -134,7 +134,7 @@ std::vector<int> CallExprNode::checkFuncArgs(SemanticsInfo &semanticsInfo, FuncS
         }
     }
 
-    this->returnType = funcSymbol->getDataType();
+    this->returnType->setType(funcSymbol->getDataType());
     funcSymbol->setUsed(true);
 
     return result;
@@ -352,22 +352,22 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
             std::string argType = arguments[0]->inferType(semanticsInfo, bundleName);
             if (name == "toChar")
                 if (argType == "INTTYPE")
-                    returnType = "CHARTYPE";
+                    returnType->setType("CHARTYPE");
                 else
                     throwSemanticError(line, "'" + name + "' can't be used with type '" + getDataTypeStr(argType) + "'.");
             if (name == "toBool")
                 if (argType == "INTTYPE")
-                    returnType = "BOOLTYPE";
+                    returnType->setType("BOOLTYPE");
                 else
                     throwSemanticError(line, "'" + name + "' can't be used with type '" + getDataTypeStr(argType) + "'.");
             if (name == "toInt")
                 if (argType == "DECIMALTYPE" || argType == "CHARTYPE" || argType == "BOOLTYPE")
-                    returnType = "INTTYPE";
+                    returnType->setType("INTTYPE");
                 else
                     throwSemanticError(line, "'" + name + "' can't be used with type '" + getDataTypeStr(argType) + "'.");
             if (name == "toDecimal")
                 if (argType == "INTTYPE")
-                    returnType = "DECIMALTYPE";
+                    returnType->setType("DECIMALTYPE");
                 else
                     throwSemanticError(line, "'" + name + "' can't be used with type '" + getDataTypeStr(argType) + "'.");
 
@@ -382,7 +382,7 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
     bool found = true;
     if (name == "print" || name == "input" || name == "exit")
     {
-        this->returnType = "void";
+        this->returnType->setType("void");
 
         for (int i = 0; i < Token::builtInFunctions.size(); i++)
         {
@@ -423,22 +423,22 @@ bool CallExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &ty
     bool ambiguous = false;
     if (imported)
     {
-        if (semanticsInfo.getPrefixSymbols().count(modName) == 0)
-            throwSemanticError(line, "Module '" + modName + "' was not found.");
+        if (semanticsInfo.getPrefixSymbols().count(moduleAlias) == 0)
+            throwSemanticError(line, "Module '" + moduleAlias + "' was not found.");
 
-        auto &scope = semanticsInfo.getPrefixSymbols().at(modName).at("1");
+        auto &scope = semanticsInfo.getPrefixSymbols().at(moduleAlias).at("1");
         checkCallExprInScope(scope, semanticsInfo, type, funcSymbol, funcArgs, ambiguous, true, bundleName);
 
         if (ambiguous)
             throwSemanticError(line, "Couldn't decide on the correct function signature to use, functions are ambiguous.");
 
         if (funcSymbol == nullptr)
-            throwSemanticError(line, "Couldn't find proper function signature for '" + name + "' call expression in Module '" + modName + "'.");
+            throwSemanticError(line, "Couldn't find proper function signature for '" + name + "' call expression in Module '" + moduleAlias + "'.");
 
         for (int i = 0; i < funcSymbol->getNumParameters(); i++)
         {
             if (funcSymbol->getParameters()[i].substr(0, 7) == "BORROW." && !dynamic_cast<IdentifierNode *>(arguments[i].get()))
-                throwSemanticError(line, "Cannot pass rvalue expression to 'ref' paramter in call '" + name + "' in Module '" + modName + "'");
+                throwSemanticError(line, "Cannot pass rvalue expression to 'ref' paramter in call '" + name + "' in Module '" + moduleAlias + "'");
 
             this->argTypes.push_back(funcSymbol->getParameters()[i]);
         }
@@ -492,17 +492,17 @@ std::string CallExprNode::inferType(SemanticsInfo &semanticsInfo, std::string bu
     bool ambiguous = false;
     if (imported)
     {
-        if (semanticsInfo.getPrefixSymbols().count(modName) == 0)
-            throwSemanticError(line, "Module '" + modName + "' was not found.");
+        if (semanticsInfo.getPrefixSymbols().count(moduleAlias) == 0)
+            throwSemanticError(line, "Module '" + moduleAlias + "' was not found.");
 
-        auto &scope = semanticsInfo.getPrefixSymbols().at(modName).at("1");
+        auto &scope = semanticsInfo.getPrefixSymbols().at(moduleAlias).at("1");
         checkCallExprInScope(scope, semanticsInfo, "", funcSymbol, funcArgs, ambiguous, true, bundleName);
 
         if (ambiguous)
             throwSemanticError(line, "Couldn't decide on the correct function signature to use, functions are ambiguous.");
 
         if (funcSymbol == nullptr)
-            throwSemanticError(line, "Couldn't find proper function signature for '" + name + "' call expression in Module '" + modName + "'.");
+            throwSemanticError(line, "Couldn't find proper function signature for '" + name + "' call expression in Module '" + moduleAlias + "'.");
 
         return funcSymbol->getDataType();
     }
@@ -525,18 +525,18 @@ void CallExprNode::storeValue(std::string &ir, std::string &newType, const std::
 {
     mapToIR(ir, llvmInfo, global, prefix, bundleName);
 
-    if (!isDataType(returnType))
+    if (!isDataType(returnType->getType()))
         return;
 
     if (imported)
-        prefix = "." + llvmInfo.getImportName(modName) + ".";
+        prefix = "." + llvmInfo.getImportName(moduleAlias) + ".";
 
     std::string tempVarName = std::to_string(llvmInfo.getCurrentTempVar());
-    std::string llvmType = (returnType != newType) ? newType : returnType;
+    std::string llvmType = (returnType->getType() != newType) ? newType : returnType->getType();
 
-    if (returnType != newType)
+    if (returnType->getType() != newType)
     {
-        coerceValue(ir, llvmInfo, name, tempVarName, std::to_string(llvmInfo.getCurrentTempVar()), returnType, newType);
+        coerceValue(ir, llvmInfo, name, tempVarName, std::to_string(llvmInfo.getCurrentTempVar()), returnType->getType(), newType);
     }
 
     if (global)
@@ -603,14 +603,14 @@ std::string CallExprNode::getPtrTempVariable(LLVMInfo &llvmInfo, bool global)
 }
 void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
-    if (!isDataType(returnType) && returnType != "void" && inAssignment == "")
+    if (!isDataType(returnType->getType()) && returnType->getType() != "void" && inAssignment == "")
     {
-        ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(returnType) + ", align " + mapNumBytesIR(returnType) + "\n";
+        ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(returnType->getType()) + ", align " + mapNumBytesIR(returnType->getType()) + "\n";
         llvmInfo.addTempVar({name, bundle + "ptr"});
     }
 
     if (imported)
-        prefix = "." + llvmInfo.getImportName(modName) + ".";
+        prefix = "." + llvmInfo.getImportName(moduleAlias) + ".";
 
     std::string callName = prefix + name;
 
@@ -670,7 +670,9 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
             {
                 if (dynamic_cast<CallExprNode *>(arguments[i].get()))
                 {
-                    arguments[i]->storeValue(ir, returnType, ".return_" + std::to_string(llvmInfo.getCurrentTempVar()), "", llvmInfo, false, prefix, bundleName);
+                    std::string type = returnType->getType();
+                    arguments[i]
+                        ->storeValue(ir, type, ".return_" + std::to_string(llvmInfo.getCurrentTempVar()), "", llvmInfo, false, prefix, bundleName);
                     args.push_back(arguments[i]->getPtrTempVariable(llvmInfo, false));
                 }
                 else
@@ -740,11 +742,11 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
     else
     {
         std::string copy;
-        if (!isDataType(returnType) && returnType != "void" && !isConstructor)
+        if (!isDataType(returnType->getType()) && returnType->getType() != "void" && !isConstructor)
         {
             if (inAssignment == "")
             {
-                ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca %" + returnType + ", align 8\n";
+                ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca %" + returnType->getType() + ", align 8\n";
                 copy = "%" + std::to_string(llvmInfo.getNextTempVar());
                 llvmInfo.addTempVar({copy, "ptr"});
             }
@@ -752,13 +754,13 @@ void CallExprNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std
                 copy = getPtrTempVariableFromName(llvmInfo, inAssignment);
         }
 
-        if (returnType != "void" && isDataType(returnType))
+        if (returnType->getType() != "void" && isDataType(returnType->getType()))
         {
-            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = call " + mapTypeIR(returnType) + " @" + callName + "(";
+            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = call " + mapTypeIR(returnType->getType()) + " @" + callName + "(";
             llvmInfo.addTempVar({name, bundle + "ptr"});
         }
         else
-            ir += "call " + ((isDataType(returnType)) ? mapTypeIR(returnType) : "void") + " @" + callName + "(";
+            ir += "call " + ((isDataType(returnType->getType())) ? mapTypeIR(returnType->getType()) : "void") + " @" + callName + "(";
 
         if (copy.size() > 0)
             ir += "ptr " + copy + ((args.size() > 0 || (bundle == "self" || callingMethod)) ? ", " : "");
@@ -797,7 +799,7 @@ AssignNode::AssignNode(std::string name, std::string type, std::unique_ptr<Node>
     declared = true;
     if (type == "")
         declared = false;
-    this->identifier = std::make_unique<IdentifierNode>(IdentifierNode(name, type, line));
+    this->identifier = std::make_unique<IdentifierNode>(name, type, line);
     this->value = std::move(value);
     this->line = line;
 
@@ -1002,6 +1004,7 @@ void AssignNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
 ReturnStmtNode::ReturnStmtNode(int line, std::unique_ptr<Node> identifier)
 {
     this->identifier = std::move(identifier);
+    this->returnType = std::make_unique<TypeNode>();
     this->line = line;
 }
 ReturnStmtNode::~ReturnStmtNode()
@@ -1009,7 +1012,11 @@ ReturnStmtNode::~ReturnStmtNode()
 }
 void ReturnStmtNode::setType(std::string type)
 {
-    this->returnType = type;
+    this->returnType->setType(type);
+}
+void ReturnStmtNode::setTypeModuleAlias(std::string moduleAlias)
+{
+    this->returnType->setModuleAlias(moduleAlias);
 }
 void ReturnStmtNode::setInFuncName(std::string funcName)
 {
@@ -1034,7 +1041,7 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
             if (bundleName.size() == 0)
                 throwSemanticError(line, "Self can't be returned outside of a bundle.");
 
-            if (bundleName != returnType)
+            if (bundleName != returnType->getType())
                 throwSemanticError(line, "Return statement doesn't return the required return type.");
 
             return;
@@ -1055,13 +1062,13 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
                     {
                         if (funcSymbol->getName() == funcName)
                         {
-                            if (identifier == nullptr && returnType != "void")
+                            if (identifier == nullptr && returnType->getType() != "void")
                                 throwSemanticError(line, "Return statement found without an identifier.");
 
-                            if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType, bundleName) && !canCoerce(identifier->inferType(semanticsInfo, bundleName), returnType))
+                            if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType->getType(), bundleName) && !canCoerce(identifier->inferType(semanticsInfo, bundleName), returnType->getType()))
                                 throwSemanticError(line, "Return statement doesn't return the required return type.");
 
-                            if (returnType == "void" && identifier != nullptr)
+                            if (returnType->getType() == "void" && identifier != nullptr)
                                 throwSemanticError(line, "Return statement found in a function that doesn't have a return type.");
                         }
                     }
@@ -1074,13 +1081,13 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
             {
                 if (symbol->getType() == "FUNC" && symbol->getName() == funcName)
                 {
-                    if (identifier == nullptr && returnType != "void")
+                    if (identifier == nullptr && returnType->getType() != "void")
                         throwSemanticError(line, "Return statement found without an identifier.");
 
-                    if (returnType == "void" && identifier != nullptr)
+                    if (returnType->getType() == "void" && identifier != nullptr)
                         throwSemanticError(line, "Return statement found in a function that doesn't have a return type.");
 
-                    if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType, bundleName) && !canCoerce(identifier->inferType(semanticsInfo, bundleName), returnType))
+                    if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType->getType(), bundleName) && !canCoerce(identifier->inferType(semanticsInfo, bundleName), returnType->getType()))
                         throwSemanticError(line, "Return statement doesn't return the required return type.");
                 }
             }
@@ -1090,8 +1097,8 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
 void ReturnStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
 {
     bool isConstructor = (bundleName == this->inFuncName) && bundleName != "";
-    std::string type = mapTypeIR(returnType);
     std::vector<std::string> loadedVars;
+    std::string type = returnType->getType();
 
     if (identifier != nullptr)
     {
@@ -1100,34 +1107,34 @@ void ReturnStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, s
             if (self->getName() == "self")
             {
                 if (!isConstructor)
-                    ir += "call void @" + returnType + ".copy(ptr %self, ptr %sret)\n";
+                    ir += "call void @" + type + ".copy(ptr %self, ptr %sret)\n";
                 ir += "ret void\n";
                 return;
             }
         }
 
-        if (!isDataType(returnType))
+        if (!isDataType(type))
         {
             if (dynamic_cast<CallExprNode *>(identifier.get()))
-                identifier->storeValue(ir, returnType, ".return_" + std::to_string(llvmInfo.getCurrentTempVar()), "", llvmInfo, false, prefix, bundleName);
+                identifier->storeValue(ir, type, ".return_" + std::to_string(llvmInfo.getCurrentTempVar()), "", llvmInfo, false, prefix, bundleName);
 
             if (isConstructor)
-                ir += "call void @" + returnType + ".copy(ptr " + identifier->getPtrTempVariable(llvmInfo, false) + ", ptr %self)\n";
+                ir += "call void @" + type + ".copy(ptr " + identifier->getPtrTempVariable(llvmInfo, false) + ", ptr %self)\n";
             else
-                ir += "call void @" + returnType + ".copy(ptr " + identifier->getPtrTempVariable(llvmInfo, false) + ", ptr %sret)\n";
+                ir += "call void @" + type + ".copy(ptr " + identifier->getPtrTempVariable(llvmInfo, false) + ", ptr %sret)\n";
             ir += "ret void\n";
         }
         else
         {
             std::string loadTemp = std::to_string(llvmInfo.getNextTempVar());
-            ir += "%" + loadTemp + " = alloca " + mapTypeIR(returnType) + ", align " + mapNumBytesIR(returnType) + "\n";
+            ir += "%" + loadTemp + " = alloca " + mapTypeIR(type) + ", align " + mapNumBytesIR(type) + "\n";
             llvmInfo.addTempVar({".return_" + loadTemp, "ptr"});
 
-            identifier->loadVariables(ir, returnType, loadedVars, llvmInfo, false, prefix);
-            identifier->storeValue(ir, returnType, ".return_" + loadTemp, "", llvmInfo, false, prefix, bundleName);
+            identifier->loadVariables(ir, type, loadedVars, llvmInfo, false, prefix);
+            identifier->storeValue(ir, type, ".return_" + loadTemp, "", llvmInfo, false, prefix, bundleName);
 
-            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load " + type + ", ptr %" + loadTemp + ", align " + mapNumBytesIR(returnType) + "\n";
-            ir += "ret " + type + " %" + std::to_string(llvmInfo.getNextTempVar()) + "\n";
+            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load " + mapTypeIR(type) + ", ptr %" + loadTemp + ", align " + mapNumBytesIR(type) + "\n";
+            ir += "ret " + mapTypeIR(type) + " %" + std::to_string(llvmInfo.getNextTempVar()) + "\n";
 
             llvmInfo.addTempVar({".return_" + std::to_string(llvmInfo.getNextTempVar()), "ptr"});
         }

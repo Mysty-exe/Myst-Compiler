@@ -235,10 +235,27 @@ public:
     virtual void print(int depth = 0) const override;
 };
 
+struct TypeNode : Node
+{
+private:
+    std::string type, moduleAlias;
+    std::vector<std::unique_ptr<TypeNode>> templateTypes;
+
+public:
+    TypeNode();
+    ~TypeNode();
+    std::string getType() const;
+    void setType(std::string type);
+    std::string getModuleAlias() const;
+    void setModuleAlias(std::string moduleAlias);
+    virtual void print(int depth = 0) const override;
+};
+
 struct IdentifierNode : Node
 {
 private:
-    std::string name, modName, type, bundle, bundleType, accessModifier;
+    std::string name, bundle, bundleType, accessModifier;
+    std::unique_ptr<TypeNode> type;
     bool imported;
 
 public:
@@ -254,7 +271,7 @@ public:
     void setBundle(std::string bundle);
     std::string getBundleType() const;
     void setBundleType(std::string bundleType);
-    std::string getModName() const;
+    std::string getModuleAlias() const;
     bool isImported();
     void setImported(std::string modName);
     virtual void print(int depth = 0) const override;
@@ -319,7 +336,8 @@ public:
 struct CallExprNode : Node
 {
 private:
-    std::string name, returnType, modName, bundle, bundleType, inAssignment;
+    std::string name, moduleAlias, bundle, bundleType, inAssignment;
+    std::unique_ptr<TypeNode> returnType;
     std::vector<std::string> argTypes;
     std::vector<std::unique_ptr<Node>> arguments;
     bool imported, isConstructor, callingMethod;
@@ -376,13 +394,15 @@ public:
 struct ReturnStmtNode : Node
 {
 private:
-    std::string returnType, inFuncName;
+    std::string inFuncName;
     std::unique_ptr<Node> identifier;
+    std::unique_ptr<TypeNode> returnType;
 
 public:
     ReturnStmtNode(int line, std::unique_ptr<Node> identifier = nullptr);
     ~ReturnStmtNode() override;
     void setType(std::string type);
+    void setTypeModuleAlias(std::string moduleAlias);
     void setInFuncName(std::string funcName);
     void checkSemantics(SemanticsInfo &semanticsInfo, const std::string &funcName, const std::string &bundleName = "");
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "", std::string bundleName = "") override;
@@ -415,7 +435,7 @@ public:
 struct ParamNode : Node
 {
 private:
-    std::string type;
+    std::unique_ptr<TypeNode> type;
     std::string name;
     bool reference;
 
@@ -431,11 +451,12 @@ public:
 struct FuncNode : Node
 {
 private:
-    std::string name, returnType, accessModifier;
+    std::string name, accessModifier;
+    std::unique_ptr<TypeNode> returnType;
     std::vector<std::unique_ptr<ParamNode>> parameters;
     std::unique_ptr<BlockNode> body;
-    bool emptyFunction;
     std::vector<Node *> returnStmts;
+    bool emptyFunction;
 
 public:
     FuncNode(std::string name, std::string returnType, std::vector<std::unique_ptr<ParamNode>> &parameters, std::unique_ptr<BlockNode> &body, int line, std::string accessMod = "");
