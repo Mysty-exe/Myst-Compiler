@@ -441,11 +441,25 @@ void BlockNode::findReturnStmts(std::vector<Node *> &stmts)
         statements[i]->findReturnStmts(stmts);
 }
 
-BundleNode::BundleNode(std::string name, std::vector<std::unique_ptr<Node>> body, int line)
+BundleNode::BundleNode(std::string name, std::vector<std::string> templateTypes, std::vector<std::unique_ptr<Node>> body, int line)
 {
     this->name = name;
     this->body = std::move(body);
     this->line = line;
+
+    for (const std::string &templateType : templateTypes)
+    {
+        std::unique_ptr<TypeNode> type = std::make_unique<TypeNode>();
+        if (templateType.find(" :: ") != std::string::npos)
+        {
+            type->setModuleAlias(templateType.substr(0, templateType.find(" :: ")));
+            type->setType(templateType.substr(templateType.find(" :: ") + 4));
+        }
+        else
+            type->setType(templateType);
+
+        this->templateTypes.push_back(std::move(type));
+    }
 
     for (const std::unique_ptr<Node> &node : this->body)
     {
@@ -468,6 +482,11 @@ void BundleNode::print(int depth) const
 {
     std::string depthTabs = repeat_string("\t", depth);
     std::cout << depthTabs << "BundleNode: " << name << std::endl;
+
+    std::cout << depthTabs << "\tTemplates: " << std::endl;
+    for (const std::unique_ptr<TypeNode> &type : templateTypes)
+        type->print(depth + 2);
+
     std::cout << depthTabs << "\tVariables: " << std::endl;
     for (IdentifierNode *node : variables)
         node->print(depth + 2);
@@ -485,9 +504,6 @@ int BundleNode::getAlignSize()
             maxSize = 4;
         if (identifier->getType() == "DECIMALTYPE" && maxSize < 8)
             maxSize = 8;
-        else
-        {
-        }
     }
 
     return maxSize;

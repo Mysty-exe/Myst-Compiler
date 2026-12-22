@@ -1270,14 +1270,36 @@ void AbstractSyntaxTree::buildTree(const std::vector<std::vector<Token>> &tokens
 
         if (getNthToken(tokens[line], 1).getToken() == "BUNDLE")
         {
-            if (getNumValidTokens(tokens[line]) != 3)
-                throwSyntaxError(line + 1, "Couldn't parse bundle statement.");
-
-            if (getNthToken(tokens[line], 2).getToken() != "IDENTIFIER" && getNthToken(tokens[line], 3).getToken() != "COLON")
+            if (getNthToken(tokens[line], 2).getToken() != "IDENTIFIER" && getNthToken(tokens[line], -1).getToken() != "COLON")
                 throwSyntaxError(line + 1, "Couldn't parse bundle statement.");
 
             std::string name = getNthToken(tokens[line], 2).getValue();
             int origLine = line + 1;
+
+            std::vector<std::string> templateTypes;
+            if (getNthToken(tokens[line], 3).getValue() == "<" && getNthToken(tokens[line], -2).getValue() == ">")
+            {
+                std::string currentType;
+                for (int i = 2; i <= tokens[line].size() - 3; i++)
+                {
+                    if (tokens[line][i].getToken() == "COMMA")
+                    {
+                        templateTypes.push_back(currentType);
+                        currentType = "";
+                    }
+                    else if (tokens[line][i].getToken() == "IDENTIFIER")
+                        currentType += tokens[line][i].getValue();
+                    else if (tokens[line][i].getToken() == "LESSTHAN")
+                        break;
+                    else
+                    {
+                        throwSyntaxError(line + 1, "Couldn't parse bundle statement.");
+                    }
+                }
+
+                if (currentType.size() > 0)
+                    templateTypes.push_back(currentType);
+            }
 
             line++;
             checkForExports = false;
@@ -1285,7 +1307,7 @@ void AbstractSyntaxTree::buildTree(const std::vector<std::vector<Token>> &tokens
             std::vector<std::unique_ptr<Node>> body = buildBundle(name, tokens, line, 1);
 
             line--;
-            auto bundle = std::make_unique<BundleNode>(name, std::move(body), origLine);
+            auto bundle = std::make_unique<BundleNode>(name, templateTypes, std::move(body), origLine);
             root->addNode(std::move(bundle));
 
             continue;

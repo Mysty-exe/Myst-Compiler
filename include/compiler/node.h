@@ -479,12 +479,13 @@ struct BundleNode : Node
 {
 private:
     std::string name;
+    std::vector<std::unique_ptr<TypeNode>> templateTypes;
     std::vector<IdentifierNode *> variables;
     std::vector<FuncNode *> functions;
     std::vector<std::unique_ptr<Node>> body;
 
 public:
-    BundleNode(std::string name, std::vector<std::unique_ptr<Node>> body, int line);
+    BundleNode(std::string name, std::vector<std::string> templateTypes, std::vector<std::unique_ptr<Node>> body, int line);
     ~BundleNode() override;
     virtual void print(int depth = 0) const override;
     int getAlignSize();
