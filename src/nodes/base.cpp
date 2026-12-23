@@ -295,16 +295,16 @@ void Node::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string bundleName
 {
 }
 
-bool Node::checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName)
+bool Node::checkType(SemanticsInfo &semanticsInfo, TypeNode *type, std::string bundleName)
 {
     return true;
 }
 void Node::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
 }
-std::string Node::inferType(SemanticsInfo &semanticsInfo, std::string bundleName)
+std::unique_ptr<TypeNode> Node::inferType(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
-    return "";
+    return nullptr;
 }
 void Node::loadVariables(std::string &ir, std::string &newType, std::vector<std::string> &loadedVars, LLVMInfo &llvmInfo, bool global, std::string prefix)
 {
@@ -509,24 +509,24 @@ void LiteralNode<T>::print(int depth) const
 }
 
 template <typename T>
-bool LiteralNode<T>::checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName)
+bool LiteralNode<T>::checkType(SemanticsInfo &semanticsInfo, TypeNode *type, std::string bundleName)
 {
-    if (this->type == "CHAR" && type == "CHARTYPE")
+    if (this->type == "CHAR" && type->getType() == "CHARTYPE")
         return true;
-    if (this->type == "STRING" && type == "STRINGTYPE")
+    if (this->type == "STRING" && type->getType() == "STRINGTYPE")
         return true;
-    if (this->type == "INT" && type == "INTTYPE")
+    if (this->type == "INT" && type->getType() == "INTTYPE")
         return true;
-    if (this->type == "DECIMAL" && type == "DECIMALTYPE")
+    if (this->type == "DECIMAL" && type->getType() == "DECIMALTYPE")
         return true;
-    if (this->type == "BOOL" && type == "BOOLTYPE")
+    if (this->type == "BOOL" && type->getType() == "BOOLTYPE")
         return true;
 
     return false;
 }
 
 template <typename T>
-std::string LiteralNode<T>::inferType(SemanticsInfo &semanticsInfo, std::string bundleName)
+std::unique_ptr<TypeNode> LiteralNode<T>::inferType(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
     if constexpr (std::is_same_v<T, int>)
         return "INTTYPE";
@@ -652,6 +652,17 @@ TypeNode::TypeNode()
 {
 }
 
+TypeNode::TypeNode(std::string type)
+{
+    if (type.find(" :: ") != std::string::npos)
+    {
+        this->moduleAlias = type.substr(0, type.find(" :: "));
+        type = type.substr(type.find(" :: ") + 4);
+    }
+    else
+        this->type = type;
+}
+
 TypeNode::~TypeNode()
 {
 }
@@ -693,26 +704,21 @@ IdentifierNode::IdentifierNode(std::string name, int line, std::string accessMod
 IdentifierNode::IdentifierNode(std::string name, std::string type, int line, std::string accessMod)
 {
     this->name = name;
-    this->type = std::make_unique<TypeNode>();
     this->line = line;
     this->accessModifier = accessMod;
     imported = false;
 
-    if (type.find(" :: ") != std::string::npos)
-    {
-        this->type->setModuleAlias(type.substr(0, type.find(" :: ")));
-        type = type.substr(type.find(" :: ") + 4);
-    }
+    this->type = std::make_unique<TypeNode>(type);
 
-    if (type == "char")
+    if (this->type->getType() == "char")
         type = "CHARTYPE";
-    else if (type == "int")
+    else if (this->type->getType() == "int")
         type = "INTTYPE";
-    else if (type == "decimal")
+    else if (this->type->getType() == "decimal")
         type = "DECIMALTYPE";
-    else if (type == "bool")
+    else if (this->type->getType() == "bool")
         type = "BOOLTYPE";
-    else if (type == "infer")
+    else if (this->type->getType() == "infer")
         type = "INFER";
 
     this->type->setType(type);
@@ -724,7 +730,11 @@ std::string IdentifierNode::getName() const
 {
     return name;
 }
-std::string IdentifierNode::getType() const
+TypeNode *IdentifierNode::getType() const
+{
+    return type.get();
+}
+std::string IdentifierNode::getTypeStr() const
 {
     return type->getType();
 }
@@ -786,7 +796,75 @@ void IdentifierNode::print(int depth) const
             std::cout << depthTabs << "\tFrom Bundle: " + bundle << std::endl;
     }
 }
-bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName)
+std::string IdentifierNode::getBundleVariableType(SemanticsInfo &semanticsInfo, std::string bundleName)
+{
+    auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]);
+    if (bundle == "self")
+    {
+        for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
+        {
+            if (symbol->getType() == "BUNDLE" && symbol->getName() == bundleName)
+            {
+                BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
+                for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
+                {
+                    if (varSymbol->getType() == "VAR" && varSymbol->getName() == name)
+                    {
+                        this->type->setType(varSymbol->getDataType());
+                        bundleType = bundleName;
+                        return varSymbol->getDataType();
+                    }
+                }
+            }
+        }
+
+        return "";
+    }
+    else
+    {
+        bool found = false;
+        for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
+        {
+            auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
+            for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
+            {
+                if (symbol->getType() == "VAR" && symbol->getName() == bundle)
+                {
+                    symbol->setUsed(true);
+                    bundleName = symbol->getDataType();
+                    bundleType = bundleName;
+                    found = true;
+                }
+            }
+        }
+
+        if (!found)
+            throwSemanticError(line, "'" + bundle + "' hasn't been declared.");
+
+        for (std::unique_ptr<Symbol> &symbol : semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]).getSymbols())
+        {
+            if (symbol->getType() == "BUNDLE" && symbol->getName() == bundleName)
+            {
+                BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
+                for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
+                {
+                    if (varSymbol->getType() == "VAR" && varSymbol->getName() == name)
+                    {
+                        if (varSymbol->getAccessModifier() != "public")
+                            throwSemanticError(line, "'" + name + "' isn't a public variable in " + bundleName + ".");
+
+                        bundleType = bundleName;
+                        this->type->setType(varSymbol->getDataType());
+                        return varSymbol->getDataType();
+                    }
+                }
+            }
+        }
+
+        throwSemanticError(line, "'" + name + "' isn't a variable in " + bundleName + ".");
+    }
+}
+bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, TypeNode *type, std::string bundleName)
 {
     if (imported)
     {
@@ -798,10 +876,10 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
         {
             if (symbol->getType() == "VAR" && symbol->getName() == name && symbol->isExported())
             {
-                if (symbol->getDataType() == type)
+                if (symbol->getDataType() == type->getType())
                     this->type->setType(symbol->getDataType());
 
-                return (symbol->getDataType() == type);
+                return (symbol->getDataType() == type->getType());
             }
         }
 
@@ -813,74 +891,8 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
     {
         if (bundle.size() > 0)
         {
-            auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]);
-            if (bundle == "self")
-            {
-                for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
-                {
-                    if (symbol->getType() == "BUNDLE" && symbol->getName() == bundleName)
-                    {
-                        BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
-                        for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
-                        {
-                            if (varSymbol->getType() == "VAR" && varSymbol->getName() == name)
-                            {
-                                if (varSymbol->getDataType() == type)
-                                    this->type->setType(varSymbol->getDataType());
-
-                                bundleType = bundleName;
-                                return (varSymbol->getDataType() == type);
-                            }
-                        }
-                    }
-                }
-            }
-            else
-            {
-                bool found = false;
-                for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
-                {
-                    auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
-                    for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
-                    {
-                        if (symbol->getType() == "VAR" && symbol->getName() == bundle)
-                        {
-                            symbol->setUsed(true);
-                            bundleName = symbol->getDataType();
-                            bundleType = bundleName;
-                            found = true;
-                        }
-                    }
-                }
-
-                if (!found)
-                    throwSemanticError(line, "'" + bundle + "' hasn't been declared.");
-
-                for (std::unique_ptr<Symbol> &symbol : semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]).getSymbols())
-                {
-                    if (symbol->getType() == "BUNDLE" && symbol->getName() == bundleName)
-                    {
-                        BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
-                        for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
-                        {
-                            if (varSymbol->getType() == "VAR" && varSymbol->getName() == name)
-                            {
-                                if (varSymbol->getAccessModifier() != "public")
-                                    throwSemanticError(line, "'" + name + "' isn't a public variable in " + bundleName + ".");
-
-                                if (varSymbol->getDataType() == type)
-                                    this->type->setType(varSymbol->getDataType());
-
-                                return (varSymbol->getDataType() == type);
-                            }
-                        }
-                    }
-                }
-
-                throwSemanticError(line, "'" + name + "' isn't a variable in " + bundleName + ".");
-            }
-
-            return false;
+            getBundleVariableType(semanticsInfo, bundleName);
+            return true;
         }
 
         auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
@@ -889,10 +901,10 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
             if (symbol->getType() == "VAR" && symbol->getName() == name)
             {
                 symbol->setUsed(true);
-                if (symbol->getDataType() == type)
+                if (symbol->getDataType() == type->getType())
                     this->type->setType(symbol->getDataType());
 
-                return (symbol->getDataType() == type);
+                return (symbol->getDataType() == type->getType());
             }
         }
     }
@@ -900,7 +912,7 @@ bool IdentifierNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
     throwSemanticError(line, "'" + name + "' hasn't been declared.");
     return false;
 }
-std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string bundleName)
+std::unique_ptr<TypeNode> IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
     if (imported)
     {
@@ -913,85 +925,22 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string 
             if (symbol->getType() == "VAR" && symbol->getName() == name && symbol->isExported())
             {
                 this->type->setType(symbol->getDataType());
-                return symbol->getDataType();
+                std::unique_ptr<TypeNode> type = std::make_unique<TypeNode>(symbol->getDataType());
+                return type;
             }
         }
 
         throwSemanticError(line, "'" + name + "' was not found in Module '" + this->type->getModuleAlias() + "'.");
-        return "";
+        return nullptr;
     }
 
     for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
     {
         if (bundle.size() > 0)
         {
-            auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]);
-            if (bundle == "self")
-            {
-                for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
-                {
-                    if (symbol->getType() == "BUNDLE" && symbol->getName() == bundleName)
-                    {
-                        BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
-                        for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
-                        {
-                            if (varSymbol->getType() == "VAR" && varSymbol->getName() == name)
-                            {
-                                this->type->setType(varSymbol->getDataType());
-                                bundleType = bundleName;
-                                return varSymbol->getDataType();
-                            }
-                        }
-                    }
-                }
-
-                return "";
-            }
-            else
-            {
-                bool found = false;
-                for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
-                {
-                    auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
-                    for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
-                    {
-                        if (symbol->getType() == "VAR" && symbol->getName() == bundle)
-                        {
-                            symbol->setUsed(true);
-                            bundleName = symbol->getDataType();
-                            bundleType = bundleName;
-                            found = true;
-                        }
-                    }
-                }
-
-                if (!found)
-                    throwSemanticError(line, "'" + bundle + "' hasn't been declared.");
-
-                for (std::unique_ptr<Symbol> &symbol : semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]).getSymbols())
-                {
-                    if (symbol->getType() == "BUNDLE" && symbol->getName() == bundleName)
-                    {
-                        BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
-                        for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
-                        {
-                            if (varSymbol->getType() == "VAR" && varSymbol->getName() == name)
-                            {
-                                if (varSymbol->getAccessModifier() != "public")
-                                    throwSemanticError(line, "'" + name + "' isn't a public variable in " + bundleName + ".");
-
-                                bundleType = bundleName;
-                                if (varSymbol->getDataType() == type->getType())
-                                    this->type->setType(varSymbol->getDataType());
-
-                                return varSymbol->getDataType();
-                            }
-                        }
-                    }
-                }
-
-                throwSemanticError(line, "'" + name + "' isn't a variable in " + bundleName + ".");
-            }
+            getBundleVariableType(semanticsInfo, bundleName);
+            std::unique_ptr<TypeNode> type = std::make_unique<TypeNode>(this->type->getType());
+            return type;
         }
 
         auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
@@ -1001,13 +950,14 @@ std::string IdentifierNode::inferType(SemanticsInfo &semanticsInfo, std::string 
             {
                 symbol->setUsed(true);
                 this->type->setType(symbol->getDataType());
-                return symbol->getDataType();
+                std::unique_ptr<TypeNode> type = std::make_unique<TypeNode>(this->type->getType());
+                return type;
             }
         }
     }
 
     throwSemanticError(line, "'" + name + "' hasn't been declared.");
-    return "";
+    return nullptr;
 }
 void IdentifierNode::loadVariables(std::string &ir, std::string &newType, std::vector<std::string> &loadedVars, LLVMInfo &llvmInfo, bool global, std::string prefix)
 {

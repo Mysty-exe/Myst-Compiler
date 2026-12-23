@@ -78,10 +78,10 @@ void BinaryExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string 
     left->lookForCallExprs(semanticsInfo, bundleName);
     right->lookForCallExprs(semanticsInfo, bundleName);
 }
-bool BinaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName)
+bool BinaryExprNode::checkType(SemanticsInfo &semanticsInfo, TypeNode *type, std::string bundleName)
 {
-    std::string leftType = left->inferType(semanticsInfo, bundleName), rightType = right->inferType(semanticsInfo, bundleName);
-    if ((op == "and" || op == "or" || op == "&&" || op == "||" || op == ">" || op == "<" || op == ">=" || op == "<=") && type != "BOOLTYPE")
+    std::unique_ptr<TypeNode> leftType = left->inferType(semanticsInfo, bundleName), rightType = right->inferType(semanticsInfo, bundleName);
+    if ((op == "and" || op == "or" || op == "&&" || op == "||" || op == ">" || op == "<" || op == ">=" || op == "<=") && type->getType() != "BOOLTYPE")
     {
         throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");
         return false;
@@ -89,7 +89,7 @@ bool BinaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
 
     if (op == ">" || op == "<" || op == ">=" || op == "<=")
     {
-        if (!((leftType == "INTTYPE" || leftType == "DECIMALTYPE") && (rightType == "INTTYPE" || rightType == "DECIMALTYPE")))
+        if (!((leftType->getType() == "INTTYPE" || leftType->getType() == "DECIMALTYPE") && (rightType->getType() == "INTTYPE" || rightType->getType() == "DECIMALTYPE")))
         {
             throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");
             return false;
@@ -98,14 +98,14 @@ bool BinaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
 
     if (op == "==" || op == "!=")
     {
-        if (leftType == "BOOLTYPE" || rightType == "BOOLTYPE")
+        if (leftType->getType() == "BOOLTYPE" || rightType->getType() == "BOOLTYPE")
         {
             if (leftType != rightType)
                 throwSemanticError(line, "Can't compare these two types with operator '" + op + "'.");
         }
 
-        right->checkType(semanticsInfo, right->inferType(semanticsInfo, bundleName), bundleName);
-        left->checkType(semanticsInfo, left->inferType(semanticsInfo, bundleName), bundleName);
+        right->checkType(semanticsInfo, right->inferType(semanticsInfo, bundleName).get(), bundleName);
+        left->checkType(semanticsInfo, left->inferType(semanticsInfo, bundleName).get(), bundleName);
     }
     else
     {
@@ -115,60 +115,66 @@ bool BinaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &
 
     if (op == "and" || op == "or" || op == "&&" || op == "||" || op == ">" || op == "<" || op == ">=" || op == "<=" || op == "==" || op == "!=")
     {
-        if (leftType == "DECIMALTYPE" || rightType == "DECIMALTYPE")
+        if (leftType->getType() == "DECIMALTYPE" || rightType->getType() == "DECIMALTYPE")
             operandType = "DECIMALTYPE";
-        else if (leftType == "INTTYPE" || rightType == "INTTYPE")
+        else if (leftType->getType() == "INTTYPE" || rightType->getType() == "INTTYPE")
             operandType = "INTTYPE";
-        else if (leftType == "CHARTYPE" || rightType == "CHARTYPE")
+        else if (leftType->getType() == "CHARTYPE" || rightType->getType() == "CHARTYPE")
             operandType = "CHARTYPE";
         else
             operandType = "BOOLTYPE";
     }
     else
     {
-        if ((leftType != "INTTYPE" && leftType != "DECIMALTYPE") || (rightType != "INTTYPE" && rightType != "DECIMALTYPE"))
+        if ((leftType->getType() != "INTTYPE" && leftType->getType() != "DECIMALTYPE") || (rightType->getType() != "INTTYPE" && rightType->getType() != "DECIMALTYPE"))
             throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");
 
-        if (leftType == "DECIMALTYPE" || rightType == "DECIMALTYPE")
+        if (leftType->getType() == "DECIMALTYPE" || rightType->getType() == "DECIMALTYPE")
             this->operandType = "DECIMALTYPE";
         else
             this->operandType = "INTTYPE";
     }
 
-    this->resultType = type;
+    this->resultType = type->getType();
     return true;
 }
-std::string BinaryExprNode::inferType(SemanticsInfo &semanticsInfo, std::string bundleName)
+std::unique_ptr<TypeNode> BinaryExprNode::inferType(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
-    std::string leftType = left->inferType(semanticsInfo, bundleName), rightType = right->inferType(semanticsInfo, bundleName);
+    std::unique_ptr<TypeNode> leftType = left->inferType(semanticsInfo, bundleName), rightType = right->inferType(semanticsInfo, bundleName);
+    std::unique_ptr<TypeNode> returnType = std::make_unique<TypeNode>();
 
     if (op == "and" || op == "or" || op == "==" || op == "!=" || op == ">" || op == "<" || op == ">=" || op == "<=")
     {
-        return "BOOLTYPE";
+        returnType->setType("BOOLTYPE");
+        return returnType;
     }
 
-    if ((op == "and" || op == "or" || op == "&&" || op == "||" || op == ">" || op == "<" || op == ">=" || op == "<=") && (leftType != "BOOLTYPE" || rightType != "BOOLTYPE"))
+    if ((op == "and" || op == "or" || op == "&&" || op == "||" || op == ">" || op == "<" || op == ">=" || op == "<=") && (leftType->getType() != "BOOLTYPE" || rightType->getType() != "BOOLTYPE"))
     {
         throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");
-        return "";
+        return nullptr;
     }
-    if ((op == "+" || op == "-" || op == "*" || op == "/" || op == "%" || op == "^") && ((leftType != "INTTYPE" && leftType != "DECIMALTYPE") || (rightType != "INTTYPE" && rightType != "DECIMALTYPE")))
+    if ((op == "+" || op == "-" || op == "*" || op == "/" || op == "%" || op == "^") && ((leftType->getType() != "INTTYPE" && leftType->getType() != "DECIMALTYPE") || (rightType->getType() != "INTTYPE" && rightType->getType() != "DECIMALTYPE")))
     {
         throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");
-        return "";
+        return nullptr;
     }
 
-    if (canCoerce(leftType, rightType))
+    if (canCoerce(leftType->getType(), rightType->getType()))
     {
-        if (leftType == "DECIMALTYPE" || rightType == "DECIMALTYPE")
-            return "DECIMALTYPE";
-        return "INTTYPE";
+        if (leftType->getType() == "DECIMALTYPE" || rightType->getType() == "DECIMALTYPE")
+        {
+            returnType->setType("DECIMALTYPE");
+        }
+        returnType->setType("INTTYPE");
+
+        return returnType;
     }
 
-    if (leftType != rightType)
+    if (leftType->getType() != rightType->getType())
     {
         throwSemanticError(line, "Mismatched types found with operator '" + op + "'.");
-        return "";
+        return nullptr;
     }
 
     return leftType;
@@ -510,53 +516,59 @@ void UnaryExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string b
 {
     right->lookForCallExprs(semanticsInfo, bundleName);
 }
-bool UnaryExprNode::checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName)
+bool UnaryExprNode::checkType(SemanticsInfo &semanticsInfo, TypeNode *type, std::string bundleName)
 {
-    std::string rightType = right->inferType(semanticsInfo, bundleName);
-    if (((op == "!" || op == "not") && type != "BOOLTYPE"))
+    std::unique_ptr<TypeNode> rightType = right->inferType(semanticsInfo, bundleName);
+    if (((op == "!" || op == "not") && type->getType() != "BOOLTYPE"))
     {
         throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");
         return false;
     }
-    if ((op == "+" || op == "-") && (type != "INTTYPE" && type != "DECIMALTYPE"))
+    if ((op == "+" || op == "-") && (type->getType() != "INTTYPE" && type->getType() != "DECIMALTYPE"))
     {
         throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");
         return false;
     }
 
-    if (((op == "!" || op == "not") && rightType != "BOOLTYPE"))
+    if (((op == "!" || op == "not") && rightType->getType() != "BOOLTYPE"))
     {
         throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");
         return false;
     }
-    if ((op == "+" || op == "-") && (rightType != "INTTYPE" && rightType != "DECIMALTYPE"))
+    if ((op == "+" || op == "-") && (rightType->getType() != "INTTYPE" && rightType->getType() != "DECIMALTYPE"))
     {
         throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");
         return false;
     }
 
     right->checkType(semanticsInfo, type, bundleName);
-    this->operandType = right->inferType(semanticsInfo, bundleName);
-    this->resultType = type;
+    this->operandType = right->inferType(semanticsInfo, bundleName)->getType();
+    this->resultType = type->getType();
 
     return true;
 }
-std::string UnaryExprNode::inferType(SemanticsInfo &semanticsInfo, std::string bundleName)
+std::unique_ptr<TypeNode> UnaryExprNode::inferType(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
-    std::string rightType = right->inferType(semanticsInfo, bundleName);
-    if ((op == "!" || op == "not") && rightType != "BOOLTYPE")
+    std::unique_ptr<TypeNode> rightType = right->inferType(semanticsInfo, bundleName);
+    std::unique_ptr<TypeNode> inferredType = std::make_unique<TypeNode>();
+
+    if ((op == "!" || op == "not") && rightType->getType() != "BOOLTYPE")
     {
         throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");
-        return "";
+        return nullptr;
     }
-    if ((op == "+" || op == "-") && (rightType != "INTTYPE" && rightType != "DECIMALTYPE"))
+    if ((op == "+" || op == "-") && (rightType->getType() != "INTTYPE" && rightType->getType() != "DECIMALTYPE"))
     {
         throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");
-        return "";
+        return nullptr;
     }
 
     if (op == "!" || op == "not")
-        return "BOOLTYPE";
+    {
+        inferredType->setType("BOOLTYPE");
+        return inferredType;
+    }
+
     return rightType;
 }
 void UnaryExprNode::traverseBinaryOrUnary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)

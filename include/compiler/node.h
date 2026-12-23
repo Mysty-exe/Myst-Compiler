@@ -156,6 +156,23 @@ bool checkTempVarInScope(std::string currentTempVar, int &outOfScope);
 void coerceValue(std::string &ir, LLVMInfo &llvmInfo, std::string name, std::string newTempName, std::string oldTempName, std::string origType, std::string newType, bool isExpression = false);
 std::string getPtrTempVariableFromName(LLVMInfo &llvmInfo, std::string name, std::string bundle = "", bool global = false);
 
+struct TypeNode
+{
+private:
+    std::string type, moduleAlias;
+    std::vector<std::unique_ptr<TypeNode>> templateTypes;
+
+public:
+    TypeNode();
+    TypeNode(std::string type);
+    ~TypeNode();
+    std::string getType() const;
+    void setType(std::string type);
+    std::string getModuleAlias() const;
+    void setModuleAlias(std::string moduleAlias);
+    void print(int depth = 0) const;
+};
+
 struct Node
 {
 protected:
@@ -165,9 +182,9 @@ public:
     Node();
     virtual ~Node() = default;
     virtual void lookForCallExprs(SemanticsInfo &semanticsInfo, std::string bundleName = "");
-    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName);
+    virtual bool checkType(SemanticsInfo &semanticsInfo, TypeNode *type, std::string bundleName);
     virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName = "");
-    virtual std::string inferType(SemanticsInfo &semanticsInfo, std::string bundleName);
+    virtual std::unique_ptr<TypeNode> inferType(SemanticsInfo &semanticsInfo, std::string bundleName);
     virtual void loadVariables(std::string &ir, std::string &newType, std::vector<std::string> &loadedVars, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "");
     virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundlePrefix, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "", std::string bundleName = "");
     virtual std::string getPtrTempVariable(LLVMInfo &llvmInfo, bool global = false);
@@ -218,8 +235,8 @@ public:
     ~LiteralNode() override;
     void print(int depth) const;
 
-    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName) override;
-    virtual std::string inferType(SemanticsInfo &semanticsInfo, std::string bundleName) override;
+    virtual bool checkType(SemanticsInfo &semanticsInfo, TypeNode *type, std::string bundleName) override;
+    virtual std::unique_ptr<TypeNode> inferType(SemanticsInfo &semanticsInfo, std::string bundleName) override;
     virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundlePrefix, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "", std::string bundleName = "") override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "", std::string bundleName = "") override;
 };
@@ -235,35 +252,21 @@ public:
     virtual void print(int depth = 0) const override;
 };
 
-struct TypeNode : Node
-{
-private:
-    std::string type, moduleAlias;
-    std::vector<std::unique_ptr<TypeNode>> templateTypes;
-
-public:
-    TypeNode();
-    ~TypeNode();
-    std::string getType() const;
-    void setType(std::string type);
-    std::string getModuleAlias() const;
-    void setModuleAlias(std::string moduleAlias);
-    virtual void print(int depth = 0) const override;
-};
-
 struct IdentifierNode : Node
 {
 private:
     std::string name, bundle, bundleType, accessModifier;
     std::unique_ptr<TypeNode> type;
     bool imported;
+    std::string getBundleVariableType(SemanticsInfo &semanticsInfo, std::string bundleName);
 
 public:
     IdentifierNode(std::string name, int line, std::string accessMod = "");
     IdentifierNode(std::string name, std::string returnType, int line, std::string accessMod = "");
     ~IdentifierNode() override;
     std::string getName() const;
-    std::string getType() const;
+    TypeNode *getType() const;
+    std::string getTypeStr() const;
     std::string getAccessModifier() const;
     void setName(std::string name);
     void setType(std::string type);
@@ -275,8 +278,8 @@ public:
     bool isImported();
     void setImported(std::string modName);
     virtual void print(int depth = 0) const override;
-    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName) override;
-    virtual std::string inferType(SemanticsInfo &semanticsInfo, std::string bundleName) override;
+    virtual bool checkType(SemanticsInfo &semanticsInfo, TypeNode *type, std::string bundleName) override;
+    virtual std::unique_ptr<TypeNode> inferType(SemanticsInfo &semanticsInfo, std::string bundleName) override;
     virtual void loadVariables(std::string &ir, std::string &newType, std::vector<std::string> &loadedVars, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "") override;
     virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundlePrefix, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "", std::string bundleName = "") override;
     virtual std::string getPtrTempVariable(LLVMInfo &llvmInfo, bool global = false) override;
@@ -303,8 +306,8 @@ public:
     void traverseBinary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix = "", std::string bundleName = "");
     virtual void print(int depth = 0) const override;
     virtual void lookForCallExprs(SemanticsInfo &semanticsInfo, std::string bundleName = "") override;
-    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName) override;
-    virtual std::string inferType(SemanticsInfo &semanticsInfo, std::string bundleName) override;
+    virtual bool checkType(SemanticsInfo &semanticsInfo, TypeNode *type, std::string bundleName) override;
+    virtual std::unique_ptr<TypeNode> inferType(SemanticsInfo &semanticsInfo, std::string bundleName) override;
     virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundlePrefix, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "", std::string bundleName = "") override;
 };
 
@@ -328,8 +331,8 @@ public:
     void traverseUnary(std::string &ir, std::string &newType, LLVMInfo &llvmInfo, bool global, std::string prefix = "", std::string bundleName = "");
     virtual void print(int depth = 0) const override;
     virtual void lookForCallExprs(SemanticsInfo &semanticsInfo, std::string bundleName = "") override;
-    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName) override;
-    virtual std::string inferType(SemanticsInfo &semanticsInfo, std::string bundleName) override;
+    virtual bool checkType(SemanticsInfo &semanticsInfo, TypeNode *type, std::string bundleName) override;
+    virtual std::unique_ptr<TypeNode> inferType(SemanticsInfo &semanticsInfo, std::string bundleName) override;
     virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundlePrefix, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "", std::string bundleName = "") override;
 };
 
@@ -343,7 +346,7 @@ private:
     bool imported, isConstructor, callingMethod;
 
     std::vector<int> checkFuncArgs(SemanticsInfo &semanticsInfo, FuncSymbol *&funcSymbol, std::string bundleName);
-    void checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsInfo, std::string type, FuncSymbol *&funcSymbol, std::vector<int> &funcArgs, bool &ambiguous, bool importing, std::string bundleName);
+    void checkCallExprInScope(Scope &scope, SemanticsInfo &semanticsInfo, TypeNode *type, FuncSymbol *&funcSymbol, std::vector<int> &funcArgs, bool &ambiguous, bool importing, std::string bundleName);
     bool validFunc(std::vector<int> current);
     bool betterFunc(std::vector<int> current, std::vector<int> next);
     bool isAmbiguousFunc(std::vector<int> current, std::vector<int> next);
@@ -362,9 +365,9 @@ public:
     bool isCallingMethod() const;
     virtual void print(int depth = 0) const override;
     virtual void lookForCallExprs(SemanticsInfo &semanticsInfo, std::string bundleName = "") override;
-    virtual bool checkType(SemanticsInfo &semanticsInfo, const std::string &type, std::string bundleName) override;
+    virtual bool checkType(SemanticsInfo &semanticsInfo, TypeNode *type, std::string bundleName) override;
     virtual void checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName = "") override;
-    virtual std::string inferType(SemanticsInfo &semanticsInfo, std::string bundleName) override;
+    virtual std::unique_ptr<TypeNode> inferType(SemanticsInfo &semanticsInfo, std::string bundleName) override;
     virtual void storeValue(std::string &ir, std::string &newType, const std::string &assignmentName, const std::string &bundlePrefix, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "", std::string bundleName = "") override;
     virtual std::string getPtrTempVariable(LLVMInfo &llvmInfo, bool global = false) override;
     virtual void mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global = false, std::string prefix = "", std::string bundleName = "") override;
@@ -377,12 +380,16 @@ private:
     std::unique_ptr<Node> value;
     bool declared;
 
+    void getBundleVariableType(SemanticsInfo &semanticsInfo, std::string bundleName);
+
+
 public:
     AssignNode(std::string name, std::string type, std::unique_ptr<Node> &value, int line);
     AssignNode(std::unique_ptr<IdentifierNode> &identifier, std::unique_ptr<Node> &value, int line);
     ~AssignNode() override;
     std::string getName() const;
-    std::string getType() const;
+    TypeNode *getType() const;
+    std::string getTypeStr() const;
     std::unique_ptr<Node> &getValue();
     bool isDeclared() const;
     virtual void print(int depth = 0) const override;
@@ -401,7 +408,7 @@ private:
 public:
     ReturnStmtNode(int line, std::unique_ptr<Node> identifier = nullptr);
     ~ReturnStmtNode() override;
-    void setType(std::string type);
+    void setType(TypeNode *type);
     void setTypeModuleAlias(std::string moduleAlias);
     void setInFuncName(std::string funcName);
     void checkSemantics(SemanticsInfo &semanticsInfo, const std::string &funcName, const std::string &bundleName = "");
@@ -443,7 +450,8 @@ public:
     ParamNode(std::vector<std::string> identifier, int line);
     ~ParamNode() override;
     std::string getName() const;
-    std::string getType() const;
+    std::string getTypeStr() const;
+    TypeNode *getType() const;
     bool isReference() const;
     virtual void print(int depth = 0) const override;
 };
@@ -464,7 +472,7 @@ public:
     std::string getName() const;
     std::string getReturnType() const;
     std::string getAccessModifier() const;
-    void setReturnType(std::string type);
+    void setReturnType(TypeNode *type);
     std::vector<std::unique_ptr<ParamNode>> &getParameters();
     std::vector<std::unique_ptr<Node>> &getStatements();
     std::vector<Node *> &getReturnStatements();

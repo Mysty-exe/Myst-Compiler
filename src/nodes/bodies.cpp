@@ -54,7 +54,11 @@ std::string ParamNode::getName() const
 {
     return name;
 }
-std::string ParamNode::getType() const
+TypeNode *ParamNode::getType() const
+{
+    return type.get();
+}
+std::string ParamNode::getTypeStr() const
 {
     return type->getType();
 }
@@ -71,31 +75,25 @@ void ParamNode::print(int depth) const
 FuncNode::FuncNode(std::string name, std::string returnType, std::vector<std::unique_ptr<ParamNode>> &parameters, std::unique_ptr<BlockNode> &body, int line, std::string accessMod)
 {
     this->name = name;
-    this->returnType = std::make_unique<TypeNode>();
+    this->returnType = std::make_unique<TypeNode>(returnType);
     this->accessModifier = accessMod;
     this->parameters = std::move(parameters);
     this->body = std::move(body);
     this->line = line;
 
-    if (returnType.find(" :: ") != std::string::npos)
-    {
-        this->returnType->setModuleAlias(returnType.substr(0, returnType.find(" :: ")));
-        returnType = returnType.substr(returnType.find(" :: ") + 4);
-    }
-
     emptyFunction = false;
     if (this->body->getNumStatements() == 0)
         emptyFunction = true;
 
-    if (returnType == "char")
+    if (this->returnType->getType() == "char")
         returnType = "CHARTYPE";
-    else if (returnType == "int")
+    else if (this->returnType->getType() == "int")
         returnType = "INTTYPE";
-    else if (returnType == "decimal")
+    else if (this->returnType->getType() == "decimal")
         returnType = "DECIMALTYPE";
-    else if (returnType == "bool")
+    else if (this->returnType->getType() == "bool")
         returnType = "BOOLTYPE";
-    else if (returnType == "")
+    else if (this->returnType->getType() == "")
         returnType = "void";
 
     this->returnType->setType(returnType);
@@ -111,8 +109,7 @@ FuncNode::FuncNode(std::string name, std::string returnType, std::vector<std::un
                 if (ReturnStmtNode *r = dynamic_cast<ReturnStmtNode *>(returnStmt))
                 {
                     r->setInFuncName(name);
-                    r->setType(this->returnType->getType());
-                    r->setTypeModuleAlias(this->returnType->getModuleAlias());
+                    r->setType(this->returnType.get());
                 }
             }
         }
@@ -143,9 +140,10 @@ std::string FuncNode::getAccessModifier() const
 {
     return accessModifier;
 }
-void FuncNode::setReturnType(std::string type)
+void FuncNode::setReturnType(TypeNode *type)
 {
-    returnType->setType(type);
+    returnType->setType(type->getType());
+    returnType->setModuleAlias(type->getModuleAlias());
 }
 std::vector<std::unique_ptr<ParamNode>> &FuncNode::getParameters()
 {
@@ -176,9 +174,9 @@ void FuncNode::addSignatureToTable(SemanticsInfo &semanticsInfo, bool includePar
     for (std::unique_ptr<ParamNode> &parameter : parameters)
     {
         if (parameter->isReference())
-            parameterTypes.push_back("BORROW." + parameter->getType());
+            parameterTypes.push_back("BORROW." + parameter->getTypeStr());
         else
-            parameterTypes.push_back(parameter->getType());
+            parameterTypes.push_back(parameter->getTypeStr());
     }
 
     int hasReturn = (returnStmts.size() > 0) ? true : false;
@@ -206,7 +204,7 @@ void FuncNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleNa
                     bool sameFuncFlag = true;
                     for (int i = 0; i < parameters.size(); i++)
                     {
-                        std::string parameter = (parameters[i]->isReference()) ? "BORROW." + parameters[i]->getType() : parameters[i]->getType();
+                        std::string parameter = (parameters[i]->isReference()) ? "BORROW." + parameters[i]->getTypeStr() : parameters[i]->getTypeStr();
                         if (parameter != derivedSymbol->getParameters()[i])
                         {
                             sameFuncFlag = false;
@@ -247,7 +245,7 @@ void FuncNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::st
     std::string funcName = prefix + callName;
     for (int i = 0; i < parameters.size(); i++)
     {
-        funcName += (parameters[i]->isReference()) ? ".BORROW." + parameters[i]->getType() : "." + parameters[i]->getType();
+        funcName += (parameters[i]->isReference()) ? ".BORROW." + parameters[i]->getTypeStr() : "." + parameters[i]->getTypeStr();
     }
 
     ir += "define " + ((!isDataType(returnType->getType()) && returnType->getType() != "void") ? "void" : mapTypeIR(returnType->getType())) + " @" + funcName + "(";
@@ -258,18 +256,18 @@ void FuncNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::st
 
     for (int i = 0; i < parameters.size(); i++)
     {
-        if (parameters[i]->isReference() && isDataType(parameters[i]->getType()))
+        if (parameters[i]->isReference() && isDataType(parameters[i]->getTypeStr()))
             ir += (i == parameters.size() - 1) ? "ptr %" + std::to_string(i + 1) : "ptr %" + std::to_string(i + 1) + ", ";
         else
         {
-            if (!isDataType(parameters[i]->getType()))
+            if (!isDataType(parameters[i]->getTypeStr()))
             {
                 ir += "ptr %" + std::to_string(llvmInfo.getNextTempVar()) + ((i == parameters.size() - 1) ? "" : ", ");
                 llvmInfo.addTempVar({parameters[i]->getName(), "ptr"});
             }
             else
             {
-                ir += mapTypeIR(parameters[i]->getType()) + " %" + parameters[i]->getName() + ((i == parameters.size() - 1) ? "" : ", ");
+                ir += mapTypeIR(parameters[i]->getTypeStr()) + " %" + parameters[i]->getName() + ((i == parameters.size() - 1) ? "" : ", ");
             }
         }
     }
@@ -277,13 +275,13 @@ void FuncNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::st
     ir += ") {\nentry:\n";
     for (int i = 0; i < parameters.size(); i++)
     {
-        if (!isDataType(parameters[i]->getType()))
+        if (!isDataType(parameters[i]->getTypeStr()))
             continue;
 
         if (!parameters[i]->isReference())
         {
-            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(parameters[i]->getType()) + ", align " + mapNumBytesIR(parameters[i]->getType()) + "\n";
-            ir += "store " + mapTypeIR(parameters[i]->getType()) + " %" + parameters[i]->getName() + ", ptr %" + std::to_string(llvmInfo.getNextTempVar()) + ", align " + mapNumBytesIR(parameters[i]->getType()) + "\n";
+            ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(parameters[i]->getTypeStr()) + ", align " + mapNumBytesIR(parameters[i]->getTypeStr()) + "\n";
+            ir += "store " + mapTypeIR(parameters[i]->getTypeStr()) + " %" + parameters[i]->getName() + ", ptr %" + std::to_string(llvmInfo.getNextTempVar()) + ", align " + mapNumBytesIR(parameters[i]->getTypeStr()) + "\n";
         }
 
         llvmInfo.addTempVar({parameters[i]->getName(), "ptr"});
@@ -384,16 +382,16 @@ void BlockNode::mapToGlobalIR(std::string &ir, std::string prefix)
             if (!assignment->isDeclared())
                 continue;
 
-            if (assignment->getType() == "CHARTYPE")
+            if (assignment->getTypeStr() == "CHARTYPE")
                 ir += "@" + prefix + assignment->getName() + " = global i8 0, align 1\n";
-            else if (assignment->getType() == "INTTYPE")
+            else if (assignment->getTypeStr() == "INTTYPE")
                 ir += "@" + prefix + assignment->getName() + " = global i32 0, align 4\n";
-            else if (assignment->getType() == "DECIMALTYPE")
+            else if (assignment->getTypeStr() == "DECIMALTYPE")
                 ir += "@" + prefix + assignment->getName() + " = global double 0.0, align 8\n";
-            else if (assignment->getType() == "BOOLTYPE")
+            else if (assignment->getTypeStr() == "BOOLTYPE")
                 ir += "@" + prefix + assignment->getName() + " = global i1 0, align 1\n";
             else
-                ir += "@" + prefix + assignment->getName() + " = global %" + assignment->getType() + " zeroinitializer, align 8\n";
+                ir += "@" + prefix + assignment->getName() + " = global %" + assignment->getTypeStr() + " zeroinitializer, align 8\n";
         }
     }
 
@@ -449,15 +447,7 @@ BundleNode::BundleNode(std::string name, std::vector<std::string> templateTypes,
 
     for (const std::string &templateType : templateTypes)
     {
-        std::unique_ptr<TypeNode> type = std::make_unique<TypeNode>();
-        if (templateType.find(" :: ") != std::string::npos)
-        {
-            type->setModuleAlias(templateType.substr(0, templateType.find(" :: ")));
-            type->setType(templateType.substr(templateType.find(" :: ") + 4));
-        }
-        else
-            type->setType(templateType);
-
+        std::unique_ptr<TypeNode> type = std::make_unique<TypeNode>(templateType);
         this->templateTypes.push_back(std::move(type));
     }
 
@@ -500,9 +490,9 @@ int BundleNode::getAlignSize()
     int maxSize = 1;
     for (IdentifierNode *identifier : variables)
     {
-        if (identifier->getType() == "INTTYPE" && maxSize < 4)
+        if (identifier->getTypeStr() == "INTTYPE" && maxSize < 4)
             maxSize = 4;
-        if (identifier->getType() == "DECIMALTYPE" && maxSize < 8)
+        if (identifier->getTypeStr() == "DECIMALTYPE" && maxSize < 8)
             maxSize = 8;
     }
 
@@ -565,7 +555,7 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
                     bool sameFuncFlag = true;
                     for (int i = 0; i < func->getParameters().size(); i++)
                     {
-                        if (func->getParameters()[i]->getType() != derivedSymbol->getParameters()[i])
+                        if (func->getParameters()[i]->getTypeStr() != derivedSymbol->getParameters()[i])
                         {
                             sameFuncFlag = false;
                             break;
@@ -590,9 +580,9 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
         for (int i = 0; i < func->getParameters().size(); i++)
         {
             if (func->getParameters()[i]->isReference())
-                parameters.push_back("BORROW." + func->getParameters()[i]->getType());
+                parameters.push_back("BORROW." + func->getParameters()[i]->getTypeStr());
             else
-                parameters.push_back(func->getParameters()[i]->getType());
+                parameters.push_back(func->getParameters()[i]->getTypeStr());
         }
 
         auto funcSymbol = std::make_unique<FuncSymbol>(func->getLine(), true, func->getName(), func->getReturnType(), true, parameters, func->getAccessModifier());
@@ -638,7 +628,7 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
     std::string funcName = prefix + name;
     ir += "%" + funcName + " = type {\n";
     for (int i = 0; i < variables.size(); i++)
-        ir += mapTypeIR(variables[i]->getType()) + ((i == variables.size() - 1) ? "\n" : ", \n");
+        ir += mapTypeIR(variables[i]->getTypeStr()) + ((i == variables.size() - 1) ? "\n" : ", \n");
 
     ir += "}\n\n";
 
@@ -647,17 +637,17 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
     {
         ir += "%" + variables[i]->getName() + "_ptr = getelementptr inbounds %" + funcName + ", ptr %self, i32 0, i32 " + std::to_string(i) + "\n";
 
-        if (variables[i]->getType() == "INTTYPE")
+        if (variables[i]->getTypeStr() == "INTTYPE")
             ir += "store i32 0, ptr %" + variables[i]->getName() + "_ptr, align 4\n";
-        else if (variables[i]->getType() == "DECIMALTYPE")
+        else if (variables[i]->getTypeStr() == "DECIMALTYPE")
             ir += "store double 0.0, ptr %" + variables[i]->getName() + "_ptr, align 8\n";
-        else if (variables[i]->getType() == "BOOLTYPE")
+        else if (variables[i]->getTypeStr() == "BOOLTYPE")
             ir += "store i1 0, ptr %" + variables[i]->getName() + "_ptr, align 1\n";
-        else if (variables[i]->getType() == "CHARTYPE")
+        else if (variables[i]->getTypeStr() == "CHARTYPE")
             ir += "store i8 0, ptr %" + variables[i]->getName() + "_ptr, align 1\n";
         else
         {
-            ir += "call void @" + variables[i]->getType() + ".empty(ptr %" + variables[i]->getName() + "_ptr)\n";
+            ir += "call void @" + variables[i]->getTypeStr() + ".empty(ptr %" + variables[i]->getName() + "_ptr)\n";
         }
     }
     ir += "ret void\n}\n\n";
@@ -668,29 +658,29 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
         ir += "%" + variables[i]->getName() + "_ptr = getelementptr inbounds %" + funcName + ", ptr %orig, i32 0, i32 " + std::to_string(i) + "\n";
         ir += "%" + variables[i]->getName() + "_ptr_copy = getelementptr inbounds %" + funcName + ", ptr %copy, i32 0, i32 " + std::to_string(i) + "\n";
 
-        if (variables[i]->getType() == "INTTYPE")
+        if (variables[i]->getTypeStr() == "INTTYPE")
         {
             ir += "%" + variables[i]->getName() + "_val = load i32, ptr %" + variables[i]->getName() + "_ptr, align 4\n";
             ir += "store i32 %" + variables[i]->getName() + "_val, ptr %" + variables[i]->getName() + "_ptr_copy, align 4\n";
         }
-        else if (variables[i]->getType() == "DECIMALTYPE")
+        else if (variables[i]->getTypeStr() == "DECIMALTYPE")
         {
             ir += "%" + variables[i]->getName() + "_val = load double, ptr %" + variables[i]->getName() + "_ptr, align 8\n";
             ir += "store double %" + variables[i]->getName() + "_val, ptr %" + variables[i]->getName() + "_ptr_copy, align 8\n";
         }
-        else if (variables[i]->getType() == "BOOLTYPE")
+        else if (variables[i]->getTypeStr() == "BOOLTYPE")
         {
             ir += "%" + variables[i]->getName() + "_val = load i1, ptr %" + variables[i]->getName() + "_ptr, align 1\n";
             ir += "store i1 %" + variables[i]->getName() + "_val, ptr %" + variables[i]->getName() + "_ptr_copy, align 1\n";
         }
-        else if (variables[i]->getType() == "CHARTYPE")
+        else if (variables[i]->getTypeStr() == "CHARTYPE")
         {
             ir += "%" + variables[i]->getName() + "_val = load i8, ptr %" + variables[i]->getName() + "_ptr, align 1\n";
             ir += "store i8 %" + variables[i]->getName() + "_val, ptr %" + variables[i]->getName() + "_ptr_copy, align 1\n";
         }
         else
         {
-            ir += "call void @" + variables[i]->getType() + ".copy(ptr %" + variables[i]->getName() + "_ptr, ptr %" + variables[i]->getName() + "_ptr_copy)\n";
+            ir += "call void @" + variables[i]->getTypeStr() + ".copy(ptr %" + variables[i]->getName() + "_ptr, ptr %" + variables[i]->getName() + "_ptr_copy)\n";
         }
     }
     ir += "ret void\n}\n\n";
@@ -706,9 +696,9 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
             ir += ".";
         for (int i = 0; i < func->getParameters().size(); i++)
             if (func->getParameters()[i]->isReference())
-                ir += (i == func->getParameters().size() - 1) ? ("BORROW." + func->getParameters()[i]->getType()) : ("BORROW." + func->getParameters()[i]->getType() + ".");
+                ir += (i == func->getParameters().size() - 1) ? ("BORROW." + func->getParameters()[i]->getTypeStr()) : ("BORROW." + func->getParameters()[i]->getTypeStr() + ".");
             else
-                ir += (i == func->getParameters().size() - 1) ? (func->getParameters()[i]->getType()) : (func->getParameters()[i]->getType() + ".");
+                ir += (i == func->getParameters().size() - 1) ? (func->getParameters()[i]->getTypeStr()) : (func->getParameters()[i]->getTypeStr() + ".");
 
         ir += "(";
         if (!isDataType(func->getReturnType()) && func->getReturnType() != "void" && func->getName() != name)
@@ -717,20 +707,20 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
 
         for (int i = 0; i < func->getParameters().size(); i++)
         {
-            if (func->getParameters()[i]->isReference() && isDataType(func->getParameters()[i]->getType()))
+            if (func->getParameters()[i]->isReference() && isDataType(func->getParameters()[i]->getTypeStr()))
             {
                 ir += "ptr %" + std::to_string(llvmInfo.getNextTempVar()) + ((i == func->getParameters().size() - 1) ? "" : ", ");
                 llvmInfo.addTempVar({func->getParameters()[i]->getName(), "ptr"});
             }
             else
             {
-                if (!isDataType(func->getParameters()[i]->getType()))
+                if (!isDataType(func->getParameters()[i]->getTypeStr()))
                 {
                     ir += "ptr %" + std::to_string(llvmInfo.getNextTempVar()) + ((i == func->getParameters().size() - 1) ? "" : ", ");
                     llvmInfo.addTempVar({func->getParameters()[i]->getName(), "ptr"});
                 }
                 else
-                    ir += mapTypeIR(func->getParameters()[i]->getType()) + " %" + func->getParameters()[i]->getName() + ((i == func->getParameters().size() - 1) ? "" : ", ");
+                    ir += mapTypeIR(func->getParameters()[i]->getTypeStr()) + " %" + func->getParameters()[i]->getName() + ((i == func->getParameters().size() - 1) ? "" : ", ");
             }
         }
         ir += ") {\nentry:\n";
@@ -746,10 +736,10 @@ void BundleNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::
 
         for (int i = 0; i < func->getParameters().size(); i++)
         {
-            if (!func->getParameters()[i]->isReference() && isDataType(func->getParameters()[i]->getType()))
+            if (!func->getParameters()[i]->isReference() && isDataType(func->getParameters()[i]->getTypeStr()))
             {
-                ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(func->getParameters()[i]->getType()) + ", align " + mapNumBytesIR(func->getParameters()[i]->getType()) + "\n";
-                ir += "store " + mapTypeIR(func->getParameters()[i]->getType()) + " %" + func->getParameters()[i]->getName() + ", ptr %" + std::to_string(llvmInfo.getNextTempVar()) + ", align " + mapNumBytesIR(func->getParameters()[i]->getType()) + "\n";
+                ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = alloca " + mapTypeIR(func->getParameters()[i]->getTypeStr()) + ", align " + mapNumBytesIR(func->getParameters()[i]->getTypeStr()) + "\n";
+                ir += "store " + mapTypeIR(func->getParameters()[i]->getTypeStr()) + " %" + func->getParameters()[i]->getName() + ", ptr %" + std::to_string(llvmInfo.getNextTempVar()) + ", align " + mapNumBytesIR(func->getParameters()[i]->getTypeStr()) + "\n";
                 llvmInfo.addTempVar({func->getParameters()[i]->getName(), "ptr"});
             }
         }
@@ -817,7 +807,8 @@ void IfStmtNode::setCurrentWhile(int currentStmt)
 }
 void IfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
-    if (!condition->checkType(semanticsInfo, "BOOLTYPE", bundleName))
+    std::unique_ptr<TypeNode> type = std::make_unique<TypeNode>("BOOLTYPE");
+    if (!condition->checkType(semanticsInfo, type.get(), bundleName))
         throwSemanticError(line, "If Statement condition doesn't evaluate to a boolean.");
 
     semanticsInfo.addVisibleScope();
@@ -939,7 +930,8 @@ void ElseIfStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, s
 }
 void ElseIfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
-    if (!condition->checkType(semanticsInfo, "BOOLTYPE", bundleName))
+    std::unique_ptr<TypeNode> type = std::make_unique<TypeNode>("BOOLTYPE");
+    if (!condition->checkType(semanticsInfo, type.get(), bundleName))
         throwSemanticError(line, "Else If Statement condition doesn't evaluate to a boolean.");
 
     semanticsInfo.addVisibleScope();
@@ -1222,7 +1214,8 @@ bool WhileNode::endsWithBranchStmt()
 }
 void WhileNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
-    if (!condition->checkType(semanticsInfo, "BOOLTYPE", bundleName))
+    std::unique_ptr<TypeNode> type = std::make_unique<TypeNode>("BOOLTYPE");
+    if (!condition->checkType(semanticsInfo, type.get(), bundleName))
         throwSemanticError(line, "While loop condition doesn't evaluate to a boolean.");
 
     semanticsInfo.addVisibleScope();
