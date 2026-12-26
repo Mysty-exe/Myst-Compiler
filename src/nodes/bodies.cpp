@@ -186,7 +186,7 @@ void FuncNode::addSignatureToTable(SemanticsInfo &semanticsInfo, bool includePar
         semanticsInfo.addVisibleScope();
         std::string scope = semanticsInfo.getLatestVisibleScope();
         for (std::unique_ptr<ParamNode> &parameter : parameters)
-            semanticsInfo.addSymbol(scope, std::make_unique<VarSymbol>(parameter->getLine(), false, parameter->getName(), parameter->getType()));
+            semanticsInfo.addSymbol(scope, std::make_unique<VarSymbol>(parameter->getLine(), false, parameter->getName(), parameter->getTypeStr()));
     }
 }
 void FuncNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
@@ -527,7 +527,7 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
                 throwSemanticError(line, "'" + identifier->getName() + "' has already been declared as a variable in bundle '" + name + "'.");
         }
 
-        auto varSymbol = std::make_unique<VarSymbol>(identifier->getLine(), true, identifier->getName(), identifier->getType(), identifier->getAccessModifier());
+        auto varSymbol = std::make_unique<VarSymbol>(identifier->getLine(), true, identifier->getName(), identifier->getTypeStr(), identifier->getAccessModifier());
         varSymbols.push_back(std::move(varSymbol));
     }
 
@@ -573,7 +573,8 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
             if (func->getReturnType() != name && func->getReturnType() != "void")
                 throwSemanticError(func->getLine(), "'" + func->getName() + "' must return a class object.");
 
-            func->setReturnType(name);
+            std::unique_ptr<TypeNode> returnTypeNode = std::make_unique<TypeNode>(name);
+            func->setReturnType(returnTypeNode.get());
         }
 
         std::vector<std::string> parameters;
@@ -597,7 +598,7 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
         semanticsInfo.addVisibleScope();
 
         for (std::unique_ptr<ParamNode> &parameter : func->getParameters())
-            semanticsInfo.addSymbol(semanticsInfo.getLatestVisibleScope(), std::make_unique<VarSymbol>(parameter->getLine(), false, parameter->getName(), parameter->getType()));
+            semanticsInfo.addSymbol(semanticsInfo.getLatestVisibleScope(), std::make_unique<VarSymbol>(parameter->getLine(), false, parameter->getName(), parameter->getTypeStr()));
 
         for (std::unique_ptr<Node> &node : func->getStatements())
             node->checkSemantics(semanticsInfo, name);
@@ -606,8 +607,9 @@ void BundleNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
         {
             if (ReturnStmtNode *r = dynamic_cast<ReturnStmtNode *>(returnStmt))
             {
+                std::unique_ptr<TypeNode> funcReturnType = std::make_unique<TypeNode>(func->getReturnType());
                 r->setInFuncName(func->getName());
-                r->setType(func->getReturnType());
+                r->setType(funcReturnType.get());
                 r->checkSemantics(semanticsInfo, func->getName(), name);
             }
         }
@@ -907,27 +909,6 @@ bool ElseIfStmtNode::endsWithBranchStmt()
 {
     return (dynamic_cast<ReturnStmtNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<StopNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr) || (dynamic_cast<SkipNode *>(body->getStatements()[body->getNumStatements() - 1].get()) != nullptr);
 }
-void ElseIfStmtNode::mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
-{
-    std::string currentCount = std::to_string(BranchBlockNode::getNumberIf());
-    std::vector<std::string> loadedVars;
-    std::string loadTemp = std::to_string(llvmInfo.getNextTempVar());
-    ir += "%" + loadTemp + " = alloca i1, align 1" + "\n";
-    llvmInfo.addTempVar({".elseifcondition_" + loadTemp, "ptr"});
-
-    std::string newType = "BOOLTYPE";
-    condition->loadVariables(ir, newType, loadedVars, llvmInfo, global, prefix);
-    condition->storeValue(ir, newType, ".elseifcondition_" + loadTemp, "", llvmInfo, false, prefix, bundleName);
-    ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load i1" + ", ptr %" + loadTemp + ", align 1" + "\n";
-    llvmInfo.addTempVar({".elseifnode_" + loadTemp, "ptr"});
-}
-void ElseIfStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
-{
-    for (std::unique_ptr<Node> &stmt : body->getStatements())
-    {
-        stmt->mapToIR(ir, llvmInfo, global, prefix, bundleName);
-    }
-}
 void ElseIfStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
     std::unique_ptr<TypeNode> type = std::make_unique<TypeNode>("BOOLTYPE");
@@ -955,6 +936,27 @@ void ElseIfStmtNode::findReturnStmts(std::vector<Node *> &stmts)
     for (int i = 0; i < body->getStatements().size(); i++)
     {
         body->getStatements()[i]->findReturnStmts(stmts);
+    }
+}
+void ElseIfStmtNode::mapCondition(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
+{
+    std::string currentCount = std::to_string(BranchBlockNode::getNumberIf());
+    std::vector<std::string> loadedVars;
+    std::string loadTemp = std::to_string(llvmInfo.getNextTempVar());
+    ir += "%" + loadTemp + " = alloca i1, align 1" + "\n";
+    llvmInfo.addTempVar({".elseifcondition_" + loadTemp, "ptr"});
+
+    std::string newType = "BOOLTYPE";
+    condition->loadVariables(ir, newType, loadedVars, llvmInfo, global, prefix);
+    condition->storeValue(ir, newType, ".elseifcondition_" + loadTemp, "", llvmInfo, false, prefix, bundleName);
+    ir += "%" + std::to_string(llvmInfo.getNextTempVar()) + " = load i1" + ", ptr %" + loadTemp + ", align 1" + "\n";
+    llvmInfo.addTempVar({".elseifnode_" + loadTemp, "ptr"});
+}
+void ElseIfStmtNode::mapToIR(std::string &ir, LLVMInfo &llvmInfo, bool global, std::string prefix, std::string bundleName)
+{
+    for (std::unique_ptr<Node> &stmt : body->getStatements())
+    {
+        stmt->mapToIR(ir, llvmInfo, global, prefix, bundleName);
     }
 }
 

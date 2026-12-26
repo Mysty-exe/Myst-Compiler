@@ -982,7 +982,10 @@ std::vector<std::unique_ptr<Node>> AbstractSyntaxTree::buildBundle(const std::st
 
             std::unique_ptr<FuncNode> func = std::make_unique<FuncNode>(funcName, returnType, parameters, funcBody, startLine, accessModifier);
             if (func->getName() == name && func->getReturnType() == "")
-                func->setReturnType(name);
+            {
+                std::unique_ptr<TypeNode> funcReturnType = std::make_unique<TypeNode>(name);
+                func->setReturnType(funcReturnType.get());
+            }
 
             body.push_back(std::move(func));
 

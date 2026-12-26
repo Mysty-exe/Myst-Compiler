@@ -511,6 +511,7 @@ void LiteralNode<T>::print(int depth) const
 template <typename T>
 bool LiteralNode<T>::checkType(SemanticsInfo &semanticsInfo, TypeNode *type, std::string bundleName)
 {
+    std::unique_ptr<TypeNode> typeNode;
     if (this->type == "CHAR" && type->getType() == "CHARTYPE")
         return true;
     if (this->type == "STRING" && type->getType() == "STRINGTYPE")
@@ -528,16 +529,29 @@ bool LiteralNode<T>::checkType(SemanticsInfo &semanticsInfo, TypeNode *type, std
 template <typename T>
 std::unique_ptr<TypeNode> LiteralNode<T>::inferType(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
+    std::unique_ptr<TypeNode> typeNode = std::make_unique<TypeNode>();
     if constexpr (std::is_same_v<T, int>)
-        return "INTTYPE";
+    {
+        typeNode->setType("INTTYPE");
+        return typeNode;
+    }
     if constexpr (std::is_same_v<T, double>)
-        return "DECIMALTYPE";
+    {
+        typeNode->setType("DECIMALTYPE");
+        return typeNode;
+    }
     if constexpr (std::is_same_v<T, char>)
-        return "CHARTYPE";
+    {
+        typeNode->setType("CHARTYPE");
+        return typeNode;
+    }
     if constexpr (std::is_same_v<T, bool>)
-        return "BOOLTYPE";
+    {
+        typeNode->setType("BOOLTYPE");
+        return typeNode;
+    }
 
-    return "";
+    return nullptr;
 }
 
 template <typename T>
@@ -796,7 +810,7 @@ void IdentifierNode::print(int depth) const
             std::cout << depthTabs << "\tFrom Bundle: " + bundle << std::endl;
     }
 }
-std::string IdentifierNode::getBundleVariableType(SemanticsInfo &semanticsInfo, std::string bundleName)
+std::string IdentifierNode::getBundleVariableType(SemanticsInfo &semanticsInfo, std::string &bundleName)
 {
     auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]);
     if (bundle == "self")

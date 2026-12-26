@@ -520,7 +520,7 @@ std::unique_ptr<TypeNode> CallExprNode::inferType(SemanticsInfo &semanticsInfo, 
         if (funcSymbol == nullptr)
             throwSemanticError(line, "Couldn't find proper function signature for '" + name + "' call expression in Module '" + moduleAlias + "'.");
 
-    inferredType->setType(funcSymbol->getDataType());
+        inferredType->setType(funcSymbol->getDataType());
         return inferredType;
     }
 
@@ -870,71 +870,72 @@ void AssignNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string bund
 {
     value->lookForCallExprs(semanticsInfo, bundleName);
 }
-void AssignNode::getBundleVariableType(SemanticsInfo &semanticsInfo, std::string bundleName)
+void AssignNode::getBundleVariableType(SemanticsInfo &semanticsInfo, std::string &bundleName)
 {
     if (identifier->getBundle() == "self")
+    {
+        auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]);
+        for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
+        {
+            if (symbol->getType() == "BUNDLE" && symbol->getName() == bundleName)
+            {
+                BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
+                for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
                 {
-                    auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]);
-                    for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
+                    if (varSymbol->getType() == "VAR" && varSymbol->getName() == identifier->getName())
                     {
-                        if (symbol->getType() == "BUNDLE" && symbol->getName() == bundleName)
-                        {
-                            BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
-                            for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
-                            {
-                                if (varSymbol->getType() == "VAR" && varSymbol->getName() == identifier->getName())
-                                {
-                                    identifier->setType(varSymbol->getDataType());
-                                    return;
-                                }
-                            }
-                        }
+                        identifier->setType(varSymbol->getDataType());
+                        return;
                     }
                 }
-                else
+            }
+        }
+    }
+    else
+    {
+        bool found = false;
+        for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
+        {
+            auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
+            for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
+            {
+                if (symbol->getType() == "VAR" && symbol->getName() == identifier->getBundle())
                 {
-                    bool found = false;
-                    for (int i = semanticsInfo.getVisibleScope().size() - 1; i >= 0; i--)
-                    {
-                        auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
-                        for (std::unique_ptr<Symbol> &symbol : scope.getSymbols())
-                        {
-                            if (symbol->getType() == "VAR" && symbol->getName() == identifier->getBundle())
-                            {
-                                symbol->setUsed(true);
-                                bundleName = symbol->getDataType();
-                                found = true;
-                            }
-                        }
-                    }
-
-                    if (!found)
-                        throwSemanticError(line, "'" + identifier->getName() + "' hasn't been declared.");
-
-                    for (std::unique_ptr<Symbol> &symbol : semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]).getSymbols())
-                    {
-                        if (symbol->getType() == "BUNDLE" && symbol->getName() == bundleName)
-                        {
-                            BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
-                            for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
-                            {
-                                if (varSymbol->getType() == "VAR" && varSymbol->getName() == identifier->getName())
-                                {
-                                    if (value->checkType(semanticsInfo, varSymbol->getDataType(), bundleName) || canCoerce(varSymbol->getDataType(), value->inferType(semanticsInfo, bundleName)->getType()))
-                                    {
-                                        identifier->setBundleType(bundleName);
-                                        identifier->setType(varSymbol->getDataType());
-                                        return;
-                                    }
-                                    else
-                                        throwSemanticError(line, "'" + identifier->getName() + "' has already been declared with type '" + getDataTypeStr(varSymbol->getDataType()) + "' in bundle " + bundleName + ".");
-                                }
-                            }
-                        }
-                    }
-
-                    throwSemanticError(line, "'" + identifier->getName() + "' isn't a parameter in " + bundleName + ".");
+                    symbol->setUsed(true);
+                    bundleName = symbol->getDataType();
+                    found = true;
                 }
+            }
+        }
+
+        if (!found)
+            throwSemanticError(line, "'" + identifier->getName() + "' hasn't been declared.");
+
+        for (std::unique_ptr<Symbol> &symbol : semanticsInfo.getScope(semanticsInfo.getVisibleScope()[0]).getSymbols())
+        {
+            if (symbol->getType() == "BUNDLE" && symbol->getName() == bundleName)
+            {
+                BundleSymbol *bundleSymbol = static_cast<BundleSymbol *>(symbol.get());
+                for (std::unique_ptr<VarSymbol> &varSymbol : bundleSymbol->getVariables())
+                {
+                    if (varSymbol->getType() == "VAR" && varSymbol->getName() == identifier->getName())
+                    {
+                        std::unique_ptr<TypeNode> varSymbolType = std::make_unique<TypeNode>(varSymbol->getDataType());
+                        if (value->checkType(semanticsInfo, varSymbolType.get(), bundleName) || canCoerce(varSymbol->getDataType(), value->inferType(semanticsInfo, bundleName)->getType()))
+                        {
+                            identifier->setBundleType(bundleName);
+                            identifier->setType(varSymbol->getDataType());
+                            return;
+                        }
+                        else
+                            throwSemanticError(line, "'" + identifier->getName() + "' has already been declared with type '" + getDataTypeStr(varSymbol->getDataType()) + "' in bundle " + bundleName + ".");
+                    }
+                }
+            }
+        }
+
+        throwSemanticError(line, "'" + identifier->getName() + "' isn't a parameter in " + bundleName + ".");
+    }
 }
 void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
@@ -967,7 +968,7 @@ void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
         }
         else if (value->checkType(semanticsInfo, identifier->getType(), bundleName) || canCoerce(value->inferType(semanticsInfo, bundleName)->getType(), identifier->getTypeStr()))
         {
-            std::unique_ptr<VarSymbol> varSymbol = std::make_unique<VarSymbol>(line, false, identifier->getName(), identifier->getType());
+            std::unique_ptr<VarSymbol> varSymbol = std::make_unique<VarSymbol>(line, false, identifier->getName(), identifier->getTypeStr());
             semanticsInfo.addSymbol(semanticsInfo.getLatestVisibleScope(), std::move(varSymbol));
         }
         else
@@ -980,6 +981,7 @@ void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
             if (identifier->getBundle().size() > 0)
             {
                 getBundleVariableType(semanticsInfo, bundleName);
+                return;
             }
 
             auto &scope = semanticsInfo.getScope(semanticsInfo.getVisibleScope()[i]);
@@ -987,7 +989,8 @@ void AssignNode::checkSemantics(SemanticsInfo &semanticsInfo, std::string bundle
             {
                 if (symbol->getType() == "VAR" && symbol->getName() == identifier->getName())
                 {
-                    if (value->checkType(semanticsInfo, symbol->getDataType(), bundleName) || canCoerce(symbol->getDataType(), value->inferType(semanticsInfo, bundleName)->getType()))
+                    std::unique_ptr<TypeNode> symbolType = std::make_unique<TypeNode>(symbol->getDataType());
+                    if (value->checkType(semanticsInfo, symbolType.get(), bundleName) || canCoerce(symbol->getDataType(), value->inferType(semanticsInfo, bundleName)->getType()))
                     {
                         identifier->setType(symbol->getDataType());
                         return;
@@ -1090,7 +1093,8 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
                             if (identifier == nullptr && returnType->getType() != "void")
                                 throwSemanticError(line, "Return statement found without an identifier.");
 
-                            if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType->getType(), bundleName) && !canCoerce(identifier->inferType(semanticsInfo, bundleName)->getType(), returnType->getType()))
+                            std::unique_ptr<TypeNode> returnTypeNode = std::make_unique<TypeNode>(returnType->getType());
+                            if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnTypeNode.get(), bundleName) && !canCoerce(identifier->inferType(semanticsInfo, bundleName)->getType(), returnType->getType()))
                                 throwSemanticError(line, "Return statement doesn't return the required return type.");
 
                             if (returnType->getType() == "void" && identifier != nullptr)
@@ -1112,7 +1116,8 @@ void ReturnStmtNode::checkSemantics(SemanticsInfo &semanticsInfo, const std::str
                     if (returnType->getType() == "void" && identifier != nullptr)
                         throwSemanticError(line, "Return statement found in a function that doesn't have a return type.");
 
-                    if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnType->getType(), bundleName) && !canCoerce(identifier->inferType(semanticsInfo, bundleName)->getType(), returnType->getType()))
+                    std::unique_ptr<TypeNode> returnTypeNode = std::make_unique<TypeNode>(returnType->getType());
+                    if (identifier != nullptr && !identifier->checkType(semanticsInfo, returnTypeNode.get(), bundleName) && !canCoerce(identifier->inferType(semanticsInfo, bundleName)->getType(), returnType->getType()))
                         throwSemanticError(line, "Return statement doesn't return the required return type.");
                 }
             }

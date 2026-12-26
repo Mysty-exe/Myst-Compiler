@@ -69,9 +69,7 @@ void BinaryExprNode::print(int depth) const
     std::cout << depthTabs << "Operand Type: " << getDataTypeStr(operandType) << std::endl;
     std::cout << depthTabs << "Result Type: " << getDataTypeStr(resultType) << std::endl;
     std::cout << depthTabs << "\tLeft:\n";
-    left->print(depth + 2);
     std::cout << depthTabs << "\tRight:\n";
-    right->print(depth + 2);
 }
 void BinaryExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string bundleName)
 {
@@ -80,7 +78,9 @@ void BinaryExprNode::lookForCallExprs(SemanticsInfo &semanticsInfo, std::string 
 }
 bool BinaryExprNode::checkType(SemanticsInfo &semanticsInfo, TypeNode *type, std::string bundleName)
 {
-    std::unique_ptr<TypeNode> leftType = left->inferType(semanticsInfo, bundleName), rightType = right->inferType(semanticsInfo, bundleName);
+    std::unique_ptr<TypeNode> leftType = std::move(left->inferType(semanticsInfo, bundleName));
+    std::unique_ptr<TypeNode> rightType = std::move(right->inferType(semanticsInfo, bundleName));
+
     if ((op == "and" || op == "or" || op == "&&" || op == "||" || op == ">" || op == "<" || op == ">=" || op == "<=") && type->getType() != "BOOLTYPE")
     {
         throwSemanticError(line, "Unexpected types used with operator '" + op + "'.");

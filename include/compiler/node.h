@@ -258,7 +258,7 @@ private:
     std::string name, bundle, bundleType, accessModifier;
     std::unique_ptr<TypeNode> type;
     bool imported;
-    std::string getBundleVariableType(SemanticsInfo &semanticsInfo, std::string bundleName);
+    std::string getBundleVariableType(SemanticsInfo &semanticsInfo, std::string &bundleName);
 
 public:
     IdentifierNode(std::string name, int line, std::string accessMod = "");
@@ -380,8 +380,7 @@ private:
     std::unique_ptr<Node> value;
     bool declared;
 
-    void getBundleVariableType(SemanticsInfo &semanticsInfo, std::string bundleName);
-
+    void getBundleVariableType(SemanticsInfo &semanticsInfo, std::string &bundleName);
 
 public:
     AssignNode(std::string name, std::string type, std::unique_ptr<Node> &value, int line);
